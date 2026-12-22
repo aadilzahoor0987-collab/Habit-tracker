@@ -1,0 +1,6 @@
+{
+  "name": "StreakXP",
+  "description": "A gamified dark-mode habit and streak tracker with XP progression, 7-day heatmaps, achievements, and an AI Daily Coach.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
