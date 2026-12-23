@@ -72,7 +72,6 @@ export async function extractVideoFrames(blobOrFile: Blob): Promise<ExtractedFra
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
-  video.crossOrigin = 'anonymous';
   video.src = objectUrl;
 
   try {

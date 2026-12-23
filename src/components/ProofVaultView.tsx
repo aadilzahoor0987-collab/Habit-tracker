@@ -39,7 +39,7 @@ export function ProofVaultView({
             Proof Vault
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Every verified video clip, thumbnail, and AI approval note saved for accountability.
+            Thumbnails and AI verification notes are saved locally in your browser. Raw video clips only replay temporarily during this session and are never uploaded or stored permanently.
           </p>
         </div>
         <p className="font-mono text-sm font-semibold text-emerald-300 tabular-nums">
@@ -71,6 +71,9 @@ export function ProofVaultView({
           {proofs.map((proof) => {
             const hasVideo = Boolean(sessionVideoUrls[proof.id]);
             const totalXp = proof.baseXp + proof.bonusXp;
+            const hasSafeThumb =
+              typeof proof.thumbnailDataUrl === 'string' &&
+              proof.thumbnailDataUrl.startsWith('data:image/');
             return (
               <article
                 key={proof.id}
@@ -78,7 +81,7 @@ export function ProofVaultView({
                 className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#131823]"
               >
                 <div className="relative aspect-video bg-[#0B0E14]">
-                  {proof.thumbnailDataUrl ? (
+                  {hasSafeThumb ? (
                     <img
                       src={proof.thumbnailDataUrl}
                       alt={`Verified proof thumbnail for ${proof.habitName}`}

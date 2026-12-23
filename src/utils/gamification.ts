@@ -1125,12 +1125,8 @@ export function isPreviewEnvironment(): boolean {
   if (isDev) return true;
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname.toLowerCase();
-  return (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host.startsWith('ais-dev-') ||
-    host.startsWith('ais-pre-')
-  );
+  // Allow dev testing controls only inside the dedicated dev preview host, never on shared/prod builds
+  return host.startsWith('ais-dev-');
 }
 
 /**
@@ -1171,11 +1167,84 @@ export function createPreviewResetState(
   };
 }
 
-function normalizeLoadedHabits(habits: Habit[]): Habit[] {
-  return habits.map((habit) => ({
-    ...habit,
-    timeOfDay: inferTimeOfDay(habit),
-  }));
+function sanitizeBooleanHistory(raw: unknown): Record<string, boolean> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, boolean> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(key) && val === true) {
+      result[key] = true;
+    }
+  }
+  return result;
+}
+
+function normalizeLoadedHabits(rawHabits: unknown[], todayKey: string): Habit[] {
+  const normalized: Habit[] = [];
+  for (const item of rawHabits.slice(0, 100)) {
+    if (!item || typeof item !== 'object') continue;
+    const h = item as Partial<Habit>;
+    const id = typeof h.id === 'string' && h.id.trim().length > 0 ? h.id.trim().slice(0, 80) : '';
+    const name = typeof h.name === 'string' && h.name.trim().length > 0 ? h.name.trim().slice(0, 80) : '';
+    if (!id || !name) continue;
+    const category: HabitCategory =
+      h.category && HABIT_CATEGORIES.includes(h.category) ? h.category : 'Custom';
+    const difficulty: HabitDifficulty =
+      h.difficulty && HABIT_DIFFICULTIES.includes(h.difficulty) ? h.difficulty : 'Medium';
+    const xpReward =
+      typeof h.xpReward === 'number' && Number.isFinite(h.xpReward) && h.xpReward > 0
+        ? Math.min(200, Math.round(h.xpReward))
+        : undefined;
+    normalized.push({
+      id,
+      name,
+      category,
+      difficulty,
+      xpReward,
+      emoji: typeof h.emoji === 'string' && h.emoji.length > 0 ? h.emoji.slice(0, 8) : '✅',
+      timeOfDay: inferTimeOfDay({ timeOfDay: h.timeOfDay, name }),
+      expectedAction:
+        typeof h.expectedAction === 'string' ? h.expectedAction.trim().slice(0, 260) : undefined,
+      history: sanitizeBooleanHistory(h.history),
+      unverifiedHistory: sanitizeBooleanHistory(h.unverifiedHistory),
+      longestStreak:
+        typeof h.longestStreak === 'number' && Number.isFinite(h.longestStreak)
+          ? Math.max(0, Math.min(3650, Math.floor(h.longestStreak)))
+          : 0,
+      createdAt:
+        typeof h.createdAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(h.createdAt)
+          ? h.createdAt
+          : todayKey,
+    });
+  }
+  return normalized;
+}
+
+function normalizeLoadedProofs(rawProofs: unknown): ProofRecord[] {
+  if (!Array.isArray(rawProofs)) return [];
+  return rawProofs
+    .slice(0, MAX_STORED_PROOFS)
+    .filter((item): item is ProofRecord => Boolean(item && typeof item === 'object'))
+    .map((proof) => ({
+      ...proof,
+      thumbnailDataUrl:
+        typeof proof.thumbnailDataUrl === 'string' &&
+        proof.thumbnailDataUrl.startsWith('data:image/')
+          ? proof.thumbnailDataUrl
+          : '',
+      status: 'APPROVED' as const,
+      bonusXp:
+        typeof proof.bonusXp === 'number' && Number.isFinite(proof.bonusXp)
+          ? Math.max(0, Math.min(20, Math.round(proof.bonusXp)))
+          : 0,
+      baseXp:
+        typeof proof.baseXp === 'number' && Number.isFinite(proof.baseXp)
+          ? Math.max(0, Math.min(200, Math.round(proof.baseXp)))
+          : 0,
+      confidence:
+        typeof proof.confidence === 'number' && Number.isFinite(proof.confidence)
+          ? Math.max(0, Math.min(100, Math.round(proof.confidence)))
+          : 0,
+    }));
 }
 
 export function loadStateFromStorage(
@@ -1204,10 +1273,13 @@ export function loadStateFromStorage(
       return inPreview ? createPreviewResetState(todayKey) : createSeedState(todayKey);
     }
     return {
-      habits: normalizeLoadedHabits(parsed.habits),
-      totalXp: Math.max(0, parsed.totalXp),
-      totalCheckIns: typeof parsed.totalCheckIns === 'number' ? Math.max(0, parsed.totalCheckIns) : 0,
-      proofs: Array.isArray(parsed.proofs) ? parsed.proofs.slice(0, MAX_STORED_PROOFS) : [],
+      habits: normalizeLoadedHabits(parsed.habits, todayKey),
+      totalXp: Math.max(0, Math.min(1_000_000, Math.floor(parsed.totalXp))),
+      totalCheckIns:
+        typeof parsed.totalCheckIns === 'number' && Number.isFinite(parsed.totalCheckIns)
+          ? Math.max(0, Math.min(100_000, Math.floor(parsed.totalCheckIns)))
+          : 0,
+      proofs: normalizeLoadedProofs(parsed.proofs),
       strictMode: typeof parsed.strictMode === 'boolean' ? parsed.strictMode : true,
       coachHistory: Array.isArray(parsed.coachHistory) ? parsed.coachHistory.slice(0, 20) : [],
       lastActiveDate: typeof parsed.lastActiveDate === 'string' ? parsed.lastActiveDate : todayKey,
@@ -1216,13 +1288,13 @@ export function loadStateFromStorage(
           ? parsed.trialStartDate
           : todayKey,
       unlockedDays: Array.isArray(parsed.unlockedDays)
-        ? parsed.unlockedDays.filter((d): d is string => typeof d === 'string')
+        ? parsed.unlockedDays.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
         : [],
       dailyAiProofLimit:
         typeof parsed.dailyAiProofLimit === 'number' &&
         Number.isFinite(parsed.dailyAiProofLimit) &&
         parsed.dailyAiProofLimit >= 0
-          ? Math.floor(parsed.dailyAiProofLimit)
+          ? Math.min(100, Math.floor(parsed.dailyAiProofLimit))
           : DEFAULT_DAILY_AI_PROOF_LIMIT,
       aiProofUsage:
         parsed.aiProofUsage && typeof parsed.aiProofUsage === 'object' && !Array.isArray(parsed.aiProofUsage)

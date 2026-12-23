@@ -4,7 +4,9 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  ExternalLink,
   Loader2,
+  Lock,
   RotateCcw,
   ShieldCheck,
   Square,
@@ -22,10 +24,12 @@ import {
 } from '../utils/gamification';
 import {
   classifyCameraError,
-  queryCameraPermissionState,
+  detectCameraIframeContext,
+  isCameraSecureContext,
   requestCameraStream,
+  stopMediaStream,
   type CameraErrorInfo,
-  type CameraPermissionStatus,
+  type CameraIframeContext,
 } from '../utils/cameraPermission';
 import { extractVideoFrames, formatDuration } from '../utils/videoFrames';
 
@@ -52,6 +56,14 @@ type VerifyStage = 'idle' | 'extracting' | 'analyzing' | 'approved' | 'recapture
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_RECORD_SECONDS = 15;
+const ALLOWED_VIDEO_MIMES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/x-m4v',
+  'video/3gpp',
+]);
+const ALLOWED_VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|3gp)$/i;
 
 function pickSupportedRecorderMime(): string {
   if (typeof MediaRecorder === 'undefined') return '';
@@ -62,6 +74,13 @@ function pickSupportedRecorderMime(): string {
     'video/mp4',
   ];
   return candidates.find((mime) => MediaRecorder.isTypeSupported(mime)) ?? '';
+}
+
+function isAllowedVideoFile(file: File): boolean {
+  const mime = file.type.split(';')[0].trim().toLowerCase();
+  if (ALLOWED_VIDEO_MIMES.has(mime)) return true;
+  if (!mime && ALLOWED_VIDEO_EXT_RE.test(file.name)) return true;
+  return false;
 }
 
 export function ProofVerificationModal({
@@ -78,8 +97,11 @@ export function ProofVerificationModal({
   const [stage, setStage] = useState<VerifyStage>('idle');
   const [error, setError] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<CameraErrorInfo | null>(null);
-  const [permissionStatus, setPermissionStatus] = useState<CameraPermissionStatus>('prompt');
+  const [iframeContext, setIframeContext] = useState<CameraIframeContext>(() =>
+    detectCameraIframeContext()
+  );
   const [isRequestingPermission, setIsRequestingPermission] = useState(false);
+  const [livePreviewError, setLivePreviewError] = useState<string | null>(null);
   const [source, setSource] = useState<'recorded' | 'uploaded'>('recorded');
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -95,24 +117,55 @@ export function ProofVerificationModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Refs keep event listeners and unmount cleanup decoupled from unstable parent callbacks
+  const onCloseRef = useRef(onClose);
+  const isBusyRef = useRef(false);
+  const previewUrlRef = useRef<string | null>(null);
+  const activeHabitId = habit?.id ?? null;
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    isBusyRef.current = stage === 'extracting' || stage === 'analyzing';
+  }, [stage]);
+
+  useEffect(() => {
+    previewUrlRef.current = previewUrl;
+  }, [previewUrl]);
+
   const stopCamera = useCallback(() => {
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
-    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.onstop = null;
+      recorder.ondataavailable = null;
       try {
-        recorderRef.current.stop();
+        recorder.stop();
       } catch {
-        // Ignore stop errors during unmount
+        // Ignore stop errors during teardown
       }
     }
     recorderRef.current = null;
+    chunksRef.current = [];
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
+      stopMediaStream(streamRef.current);
       streamRef.current = null;
     }
+    if (liveVideoRef.current) {
+      try {
+        liveVideoRef.current.pause();
+        liveVideoRef.current.srcObject = null;
+      } catch {
+        // Ignore detach errors
+      }
+    }
     setIsRecording(false);
+    setLivePreviewError(null);
   }, []);
 
   const clearPreview = useCallback(() => {
@@ -127,45 +180,85 @@ export function ProofVerificationModal({
     setElapsedSec(0);
   }, []);
 
-  // Reset state whenever modal opens for a habit
+  // Reset modal state strictly when the selected habit changes (never on parent re-render)
   useEffect(() => {
-    if (!habit) {
-      stopCamera();
-      return;
-    }
+    stopCamera();
+    clearPreview();
     setMode('choose');
     setCameraError(null);
-    setPermissionStatus('prompt');
+    setIframeContext(detectCameraIframeContext());
     setIsRequestingPermission(false);
-    clearPreview();
+    setLivePreviewError(null);
+  }, [activeHabitId, stopCamera, clearPreview]);
+
+  // Escape key & leaving-tab/page cleanup while modal is open
+  useEffect(() => {
+    if (!activeHabitId) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && stage !== 'extracting' && stage !== 'analyzing') {
+      if (e.key === 'Escape' && !isBusyRef.current) {
         stopCamera();
-        onClose();
+        onCloseRef.current();
       }
     };
+    const onVisibilityOrPageHide = () => {
+      if (document.visibilityState === 'hidden') {
+        stopCamera();
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pagehide', stopCamera);
+    document.addEventListener('visibilitychange', onVisibilityOrPageHide);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      stopCamera();
+      window.removeEventListener('pagehide', stopCamera);
+      document.removeEventListener('visibilitychange', onVisibilityOrPageHide);
     };
-  }, [habit, stopCamera, clearPreview, onClose]);
+  }, [activeHabitId, stopCamera]);
 
-  // Cleanup preview object URL on unmount
+  // Unmount-only teardown for any active stream or preview object URL
   useEffect(() => {
     return () => {
       stopCamera();
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
     };
-  }, [stopCamera, previewUrl]);
+  }, [stopCamera]);
 
-  // Attach live camera stream to video element when switching to recording mode
+  // Attach live MediaStream cleanly when entering recording mode and await play()
   useEffect(() => {
-    if (mode === 'recording' && liveVideoRef.current && streamRef.current) {
-      liveVideoRef.current.srcObject = streamRef.current;
-      liveVideoRef.current.play().catch(() => {});
-    }
+    if (mode !== 'recording') return;
+    const videoEl = liveVideoRef.current;
+    const stream = streamRef.current;
+    if (!videoEl || !stream) return;
+
+    let cancelled = false;
+    setLivePreviewError(null);
+    videoEl.srcObject = stream;
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+    videoEl.autoplay = true;
+
+    const startPlayback = async () => {
+      try {
+        await videoEl.play();
+      } catch {
+        if (!cancelled) {
+          setLivePreviewError(
+            'Live camera preview could not autoplay. Tap Start Recording or switch to Open Device Camera / Upload Video File.'
+          );
+        }
+      }
+    };
+
+    void startPlayback();
+
+    return () => {
+      cancelled = true;
+    };
   }, [mode]);
 
   if (!habit) return null;
@@ -176,43 +269,71 @@ export function ProofVerificationModal({
   const isBusy = stage === 'extracting' || stage === 'analyzing';
   const quotaReached = aiProofsUsed >= dailyAiProofLimit;
 
-  const handleRequestLiveCameraStream = async () => {
+  // Trigger getUserMedia synchronously inside the "While using the app" tap gesture (zero prior awaits)
+  const handleAllowCameraTap = () => {
     setError(null);
     setCameraError(null);
+    setLivePreviewError(null);
     setIsRequestingPermission(true);
 
-    try {
-      const stream = await requestCameraStream();
-      streamRef.current = stream;
-      setPermissionStatus('granted');
-      setIsRequestingPermission(false);
-      setElapsedSec(0);
-      setMode('recording');
-    } catch (err) {
-      const info = classifyCameraError(err);
-      setIsRequestingPermission(false);
-      if (info.kind === 'denied') {
-        setPermissionStatus('denied');
-      }
-      setCameraError(info);
-      setMode('permission');
-    }
+    const currentIframeCtx = detectCameraIframeContext();
+    setIframeContext(currentIframeCtx);
+
+    requestCameraStream()
+      .then((stream) => {
+        streamRef.current = stream;
+        setIsRequestingPermission(false);
+        setElapsedSec(0);
+        setMode('recording');
+      })
+      .catch((err: unknown) => {
+        stopCamera();
+        const info = classifyCameraError(err, { iframeContext: currentIframeCtx });
+        setIsRequestingPermission(false);
+        setCameraError(info);
+        setMode('permission');
+      });
   };
 
-  const handleOpenCamera = async () => {
+  // Always show the native-style permission bottom sheet before requesting the camera
+  const handleOpenCameraPrompt = () => {
+    stopCamera();
+    setError(null);
+    setLivePreviewError(null);
+
+    const currentIframeCtx = detectCameraIframeContext();
+    setIframeContext(currentIframeCtx);
+
+    if (currentIframeCtx.cameraPolicyBlocked) {
+      const err = new Error('Camera is blocked in preview iframe.');
+      err.name = 'IframeSandboxedError';
+      setCameraError(classifyCameraError(err, { iframeContext: currentIframeCtx }));
+    } else if (!isCameraSecureContext()) {
+      const err = new Error('Insecure context');
+      err.name = 'InsecureContextError';
+      setCameraError(classifyCameraError(err, { iframeContext: currentIframeCtx }));
+    } else if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      const err = new Error('Unsupported');
+      err.name = 'NotSupportedError';
+      setCameraError(classifyCameraError(err, { iframeContext: currentIframeCtx }));
+    } else {
+      setCameraError(null);
+    }
+    setMode('permission');
+  };
+
+  const handleOpenFileUpload = () => {
+    stopCamera();
     setError(null);
     setCameraError(null);
+    fileInputRef.current?.click();
+  };
 
-    const status = await queryCameraPermissionState();
-    setPermissionStatus(status);
-
-    // Always show the on-screen permission notification card first unless already granted
-    if (status === 'granted') {
-      await handleRequestLiveCameraStream();
-      return;
-    }
-
-    setMode('permission');
+  const handleOpenNativeCamera = () => {
+    stopCamera();
+    setError(null);
+    setCameraError(null);
+    nativeCameraInputRef.current?.click();
   };
 
   const handleStartRecording = () => {
@@ -261,7 +382,7 @@ export function ProofVerificationModal({
         });
       }, 1000);
     } catch {
-      setError('Could not start video recording on this device. Please upload a video file instead.');
+      setError('Could not start video recording on this device. Please use Open Device Camera or Upload Video File.');
       stopCamera();
       setMode('choose');
     }
@@ -279,12 +400,12 @@ export function ProofVerificationModal({
     if (!file) return;
     setError(null);
 
-    if (!file.type.startsWith('video/')) {
-      setError('Please select a valid video file (MP4 or WebM).');
+    if (!isAllowedVideoFile(file)) {
+      setError('Please select a supported video file (MP4, WebM, MOV, or 3GP).');
       return;
     }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setError('Video file is too large (max 50 MB). Please trim or record a shorter clip.');
+    if (file.size === 0 || file.size > MAX_UPLOAD_BYTES) {
+      setError('Video file must be non-empty and under 50 MB. Please trim or record a shorter clip.');
       return;
     }
 
@@ -318,6 +439,7 @@ export function ProofVerificationModal({
 
     let extracted;
     try {
+      // Frames are sampled locally in the browser; the raw video file never leaves the device
       extracted = await extractVideoFrames(videoBlob);
     } catch (err) {
       setStage('idle');
@@ -382,6 +504,9 @@ export function ProofVerificationModal({
     stopCamera();
     onClose();
   };
+
+  const showDeadLoopFreeFallbacks = Boolean(cameraError);
+  const canRetryLiveCamera = cameraError ? cameraError.canRetry : true;
 
   return (
     <div
@@ -462,11 +587,11 @@ export function ProofVerificationModal({
           </div>
         )}
 
-        {/* Hidden File Inputs (standard upload + native mobile camera capture fallback) */}
+        {/* Hidden File Inputs (standard upload + native Android/mobile camera capture fallback) */}
         <input
           ref={fileInputRef}
           type="file"
-          accept="video/mp4,video/webm,video/quicktime"
+          accept="video/mp4,video/webm,video/quicktime,video/3gpp"
           onChange={handleFileChange}
           aria-label="Upload video file"
           className="hidden"
@@ -478,7 +603,7 @@ export function ProofVerificationModal({
           accept="video/*"
           capture="environment"
           onChange={handleFileChange}
-          aria-label="Capture video with device camera"
+          aria-label="Open Device Camera"
           className="hidden"
           data-testid="proof-native-camera-input"
         />
@@ -520,143 +645,199 @@ export function ProofVerificationModal({
 
         {/* Mode: Choose Capture Method */}
         {mode === 'choose' && !quotaReached && (
-          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={handleOpenCamera}
-              data-testid="record-video-option-btn"
-              className="flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-2xl border border-white/[0.1] bg-[#0B0E14] p-4 text-center transition-all hover:border-emerald-400/50 hover:bg-emerald-500/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-            >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
-                <Camera className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-white">Record Video</p>
-                <p className="mt-0.5 text-[11px] text-slate-400">Up to {MAX_RECORD_SECONDS}s camera clip</p>
-              </div>
-            </button>
+          <div className="mt-5 space-y-2.5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={handleOpenCameraPrompt}
+                data-testid="record-video-option-btn"
+                className="flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-2xl border border-white/[0.1] bg-[#0B0E14] p-4 text-center transition-all hover:border-emerald-400/50 hover:bg-emerald-500/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
+                  <Camera className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-white">Allow Camera</p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">Record up to {MAX_RECORD_SECONDS}s clip</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenFileUpload}
+                className="flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-2xl border border-white/[0.1] bg-[#0B0E14] p-4 text-center transition-all hover:border-violet-400/50 hover:bg-violet-500/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300">
+                  <Upload className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-white">Upload Video File</p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">MP4, WebM, MOV, or 3GP (max 50 MB)</p>
+                </div>
+              </button>
+            </div>
 
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-2xl border border-white/[0.1] bg-[#0B0E14] p-4 text-center transition-all hover:border-violet-400/50 hover:bg-violet-500/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+              onClick={handleOpenNativeCamera}
+              data-testid="choose-native-camera-btn"
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:border-emerald-400/35 hover:bg-emerald-500/8 hover:text-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300">
-                <Upload className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-white">Upload Video File</p>
-                <p className="mt-0.5 text-[11px] text-slate-400">MP4 or WebM (max 50 MB)</p>
-              </div>
+              <Video className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+              <span>Open Device Camera (Android / Mobile native app)</span>
             </button>
           </div>
         )}
 
-        {/* Mode: On-Screen Camera Permission Notification */}
+        {/* Mode: Native-Style Android Permission Bottom Sheet */}
         {mode === 'permission' && !quotaReached && (
           <div
             role="alertdialog"
             aria-labelledby="camera-permission-title"
             data-testid="camera-permission-prompt"
-            className="mt-4 rounded-2xl border border-emerald-400/30 bg-[#0B0F17] p-4 sm:p-5"
+            className="mt-4 rounded-3xl border border-white/[0.12] bg-[#0B0F17] p-5 shadow-xl"
           >
-            <div className="flex items-start gap-3.5">
+            {/* Native drag handle accent */}
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/[0.14]" aria-hidden="true" />
+
+            <div className="flex flex-col items-center text-center">
               <div
-                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
-                  cameraError
-                    ? 'bg-amber-500/18 text-amber-300 ring-1 ring-inset ring-amber-400/35'
-                    : 'bg-emerald-500/18 text-emerald-300 ring-1 ring-inset ring-emerald-400/35'
+                className={`flex h-12 w-12 items-center justify-center rounded-full ${
+                  cameraError?.kind === 'iframe_blocked'
+                    ? 'bg-violet-500/18 text-violet-300 ring-1 ring-inset ring-violet-400/40'
+                    : cameraError
+                      ? 'bg-amber-500/18 text-amber-300 ring-1 ring-inset ring-amber-400/35'
+                      : 'bg-emerald-500/18 text-emerald-300 ring-1 ring-inset ring-emerald-400/35'
                 }`}
               >
-                {cameraError ? (
+                {cameraError?.kind === 'iframe_blocked' ? (
+                  <ExternalLink className="h-5 w-5" aria-hidden="true" />
+                ) : cameraError ? (
                   <AlertTriangle className="h-5 w-5" aria-hidden="true" />
                 ) : (
                   <Camera className="h-5 w-5" aria-hidden="true" />
                 )}
               </div>
 
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-emerald-300">
-                  {cameraError ? 'Camera Access Issue' : 'Permission Required'}
-                </p>
-                <h3
-                  id="camera-permission-title"
-                  className="mt-0.5 font-display text-base font-bold text-white"
+              <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-emerald-300">
+                {cameraError?.kind === 'iframe_blocked'
+                  ? 'Preview Frame Sandbox'
+                  : cameraError
+                    ? 'Camera Access Issue'
+                    : 'Allow Camera'}
+              </p>
+
+              <h3
+                id="camera-permission-title"
+                className="mt-1 font-display text-lg font-bold leading-snug text-white"
+              >
+                {cameraError
+                  ? cameraError.title
+                  : 'Allow StreakXP to take pictures and record video?'}
+              </h3>
+
+              <p className="mt-2 max-w-sm text-xs leading-relaxed text-slate-300">
+                {cameraError ? (
+                  cameraError.message
+                ) : (
+                  <>
+                    Camera access is needed only for <strong>{habit.name}</strong> verification. Audio is never recorded, and raw video stays on your device.
+                  </>
+                )}
+              </p>
+
+              {cameraError?.androidHint && (
+                <p
+                  data-testid="camera-android-hint"
+                  className="mt-2.5 w-full rounded-xl bg-white/[0.04] px-3 py-2 text-[11px] leading-relaxed text-slate-300 ring-1 ring-inset ring-white/[0.08]"
                 >
-                  {cameraError ? cameraError.title : 'Allow Camera Access'}
-                </h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                  {cameraError
-                    ? cameraError.message
-                    : permissionStatus === 'denied'
-                      ? 'Camera permission is currently blocked in your browser. Please allow camera access in your site settings, then tap Allow Camera.'
-                      : 'StreakXP needs permission to use your camera to record a short proof clip for this habit. No audio is recorded.'}
+                  {cameraError.androidHint}
                 </p>
-              </div>
+              )}
+
+              {!cameraError && iframeContext.isCrossOrigin && (
+                <p
+                  data-testid="camera-iframe-soft-notice"
+                  className="mt-2.5 w-full rounded-xl bg-violet-500/10 px-3 py-2 text-[11px] leading-relaxed text-violet-200 ring-1 ring-inset ring-violet-400/25"
+                >
+                  Running inside a preview frame. If live camera is restricted here, open StreakXP in your full browser or the Android app — or use <strong>Open Device Camera</strong> below.
+                </p>
+              )}
             </div>
 
             {isRequestingPermission && (
               <div
                 role="status"
                 data-testid="camera-permission-waiting"
-                className="mt-3.5 flex items-center gap-2.5 rounded-xl bg-violet-500/12 px-3 py-2.5 text-xs text-violet-200 ring-1 ring-inset ring-violet-400/30"
+                className="mt-4 flex items-center gap-2.5 rounded-xl bg-violet-500/12 px-3 py-2.5 text-xs text-violet-200 ring-1 ring-inset ring-violet-400/30"
               >
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin text-violet-300" aria-hidden="true" />
-                <span>Waiting for camera permission — tap <strong>Allow</strong> in your browser notification.</span>
+                <span>Waiting for Android / browser permission — tap <strong>While using the app</strong> or <strong>Allow</strong>.</span>
               </div>
             )}
 
-            <div className="mt-4 flex flex-col gap-2">
-              <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            {/* Native stacked action buttons when healthy/retryable; avoid dead retry loop when sandboxed */}
+            <div className="mt-5 flex flex-col gap-2">
+              {canRetryLiveCamera && (
                 <button
                   type="button"
-                  onClick={handleRetake}
+                  onClick={handleAllowCameraTap}
                   disabled={isRequestingPermission}
-                  className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-white/[0.12] px-4 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
-                >
-                  Not Now
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleRequestLiveCameraStream}
-                  disabled={isRequestingPermission || cameraError?.canRetry === false}
-                  data-testid="allow-camera-btn"
-                  className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-[#06130E] transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  data-testid="while-using-app-btn"
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-[#06130E] transition-colors hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <Camera className="h-4 w-4" aria-hidden="true" />
                   <span>
                     {isRequestingPermission
-                      ? 'Requesting Permission...'
+                      ? 'Requesting Camera...'
                       : cameraError
                         ? 'Retry Camera Permission'
-                        : 'Allow Camera'}
+                        : 'While using the app'}
                   </span>
                 </button>
-              </div>
+              )}
 
-              {cameraError && (
-                <div className="grid grid-cols-1 gap-2 border-t border-white/[0.07] pt-3 sm:grid-cols-2">
+              {showDeadLoopFreeFallbacks && (
+                <div
+                  className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${
+                    canRetryLiveCamera ? 'border-t border-white/[0.08] pt-2.5' : ''
+                  }`}
+                >
                   <button
                     type="button"
-                    onClick={() => nativeCameraInputRef.current?.click()}
+                    onClick={handleOpenNativeCamera}
                     data-testid="native-camera-fallback-btn"
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/18"
+                    className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-semibold transition-colors ${
+                      canRetryLiveCamera
+                        ? 'border border-emerald-400/35 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20'
+                        : 'bg-emerald-500 text-[#06130E] hover:bg-emerald-400'
+                    }`}
                   >
-                    <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Video className="h-4 w-4" aria-hidden="true" />
                     <span>Open Device Camera</span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-violet-400/30 bg-violet-500/10 px-3 py-2 text-xs font-semibold text-violet-200 transition-colors hover:bg-violet-500/18"
+                    onClick={handleOpenFileUpload}
+                    data-testid="upload-video-fallback-btn"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-violet-400/35 bg-violet-500/12 px-3 py-2 text-xs font-semibold text-violet-200 transition-colors hover:bg-violet-500/20"
                   >
-                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Upload className="h-4 w-4" aria-hidden="true" />
                     <span>Upload Video File</span>
                   </button>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={handleRetake}
+                disabled={isRequestingPermission}
+                data-testid="dont-allow-camera-btn"
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-2xl border border-white/[0.1] bg-white/[0.03] px-4 py-2 text-sm font-medium text-slate-300 transition-colors hover:bg-white/[0.07] hover:text-white disabled:opacity-40"
+              >
+                {cameraError?.kind === 'iframe_blocked' ? 'Back' : "Don't allow"}
+              </button>
             </div>
           </div>
         )}
@@ -682,6 +863,12 @@ export function ProofVerificationModal({
               )}
             </div>
 
+            {livePreviewError && (
+              <p role="alert" className="text-xs leading-relaxed text-amber-300">
+                {livePreviewError}
+              </p>
+            )}
+
             <div className="flex items-center gap-2.5">
               {!isRecording ? (
                 <button
@@ -699,7 +886,7 @@ export function ProofVerificationModal({
                   className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-[#06130E] transition-colors hover:bg-emerald-400"
                 >
                   <Square className="h-4 w-4 fill-current" aria-hidden="true" />
-                  <span>Stop & Preview</span>
+                  <span>Stop &amp; Preview</span>
                 </button>
               )}
 
@@ -887,12 +1074,42 @@ export function ProofVerificationModal({
                   ) : (
                     <>
                       <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                      <span>Verify & Complete Task</span>
+                      <span>Verify &amp; Complete Task</span>
                     </>
                   )}
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Synced Privacy & Status Guide */}
+        {stage !== 'approved' && (
+          <div
+            data-testid="camera-privacy-disclosure"
+            className="mt-4 rounded-2xl border border-white/[0.07] bg-[#0B0E14]/75 p-3.5 text-[11px] leading-relaxed text-slate-400"
+          >
+            <p className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+              <Lock className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+              <span>Privacy &amp; Status Guide</span>
+            </p>
+            <p className="mt-1">
+              Camera access only starts when you choose <strong>Allow Camera</strong> and tap <strong>While using the app</strong> (or <strong>Retry Camera Permission</strong> after updating permissions). Audio is never recorded, and raw videos are never saved permanently — up to 4 temporary frames are sampled locally, checked once on the server, and discarded immediately. You can also use <strong>Open Device Camera</strong> or <strong>Upload Video File</strong> anytime.
+            </p>
+            <div className="mt-2.5 grid grid-cols-1 gap-1.5 border-t border-white/[0.06] pt-2.5 sm:grid-cols-3">
+              <div>
+                <span className="font-mono text-[10px] font-bold text-emerald-300">APPROVED</span>
+                <p className="text-[10px] text-slate-400">Task clearly shown. Unlocks XP &amp; streak.</p>
+              </div>
+              <div>
+                <span className="font-mono text-[10px] font-bold text-amber-300">RECAPTURE</span>
+                <p className="text-[10px] text-slate-400">Dark, blurry, or cut off. 0 XP; retry clip.</p>
+              </div>
+              <div>
+                <span className="font-mono text-[10px] font-bold text-rose-300">HABIT_MISMATCH</span>
+                <p className="text-[10px] text-slate-400">Wrong activity shown. 0 XP; streak unchanged.</p>
+              </div>
+            </div>
           </div>
         )}
       </div>
