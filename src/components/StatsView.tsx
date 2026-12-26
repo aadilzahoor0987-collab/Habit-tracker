@@ -8,15 +8,22 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
-import type { AchievementStatus, AppState } from '../types';
+import type { AchievementStatus, AppMode, AppState, StudyState } from '../types';
 import {
   calculateLongestStreakEver,
   getWeeklyChartData,
   HABIT_CATEGORIES,
 } from '../utils/gamification';
+import {
+  calculateStudyStreak,
+  formatStudyDuration,
+  getWeeklyStudyChartData,
+} from '../utils/study';
 
 interface StatsViewProps {
+  mode?: AppMode;
   state: AppState;
+  studyState?: StudyState;
   todayKey: string;
   achievements: AchievementStatus[];
   onViewAllAchievements: () => void;
@@ -40,18 +47,185 @@ const ACCENT_ICON_CLASS: Record<AchievementStatus['accent'], string> = {
 };
 
 export function StatsView({
+  mode = 'habit',
   state,
+  studyState,
   todayKey,
   achievements,
   onViewAllAchievements,
 }: StatsViewProps) {
+  const unlockedBadges = achievements.filter((a) => a.unlocked);
+
+  if (mode === 'study' && studyState) {
+    const studyWeekly = getWeeklyStudyChartData(
+      studyState.sessions,
+      studyState.dailyGoalMinutes,
+      todayKey
+    );
+    const studyStreak = calculateStudyStreak(studyState.sessions, todayKey);
+    const studyAvgPct =
+      studyWeekly.length > 0
+        ? Math.round(studyWeekly.reduce((acc, d) => acc + d.percentage, 0) / studyWeekly.length)
+        : 0;
+
+    return (
+      <div className="space-y-6" data-testid="study-stats-view">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            Study Stats
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Your 7-day focus minutes, daily consistency, and study milestones.
+          </p>
+        </div>
+
+        {/* Study Summary Metrics Strip */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#131823] p-4">
+            <p className="text-xs font-medium text-slate-400">7-day goal avg</p>
+            <p className="mt-1.5 font-mono text-2xl font-bold text-emerald-400 tabular-nums">
+              {studyAvgPct}%
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/[0.08] bg-[#131823] p-4">
+            <p className="text-xs font-medium text-slate-400">Total study time</p>
+            <p
+              data-testid="study-stats-total-time"
+              className="mt-1.5 font-mono text-2xl font-bold text-violet-400 tabular-nums"
+            >
+              {formatStudyDuration(studyState.totalStudyMinutes)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/[0.08] bg-[#131823] p-4">
+            <p className="text-xs font-medium text-slate-400">Study streak</p>
+            <p className="mt-1.5 font-mono text-2xl font-bold text-amber-400 tabular-nums">
+              {studyStreak}d
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/[0.08] bg-[#131823] p-4">
+            <p className="text-xs font-medium text-slate-400">Sessions logged</p>
+            <p
+              data-testid="study-stats-session-count"
+              className="mt-1.5 font-mono text-2xl font-bold text-white tabular-nums"
+            >
+              {studyState.sessions.length}
+            </p>
+          </div>
+        </div>
+
+        {/* Weekly Focus Minutes Chart (Full Width — no subjects) */}
+        <section
+          aria-label="Weekly study minutes bar chart"
+          className="rounded-2xl border border-white/[0.08] bg-[#131823] p-5 sm:p-6"
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-display text-lg font-semibold text-white">Focus Minutes</h2>
+            <span className="text-xs text-slate-400">
+              Last 7 days · {formatStudyDuration(studyState.dailyGoalMinutes)}/day goal
+            </span>
+          </div>
+
+          <div
+            data-testid="study-weekly-bar-chart"
+            className="mt-6 grid h-52 grid-cols-7 items-end gap-2 sm:gap-4"
+          >
+            {studyWeekly.map((day) => {
+              const barHeight = day.percentage > 0 ? Math.max(day.percentage, 8) : 4;
+              return (
+                <div
+                  key={day.dateKey}
+                  className="flex h-full flex-col items-center justify-end gap-2"
+                >
+                  <span className="font-mono text-[11px] font-medium text-slate-400 tabular-nums">
+                    {day.minutes}m
+                  </span>
+                  <div className="relative flex w-full flex-1 items-end justify-center">
+                    <div
+                      title={`${day.dayLabel}: ${day.minutes}/${day.goalMinutes}m (${day.percentage}%)`}
+                      className={`w-full max-w-[48px] rounded-t-lg transition-all duration-300 ${
+                        day.minutes === 0
+                          ? 'bg-white/[0.06]'
+                          : day.isToday
+                            ? 'bg-gradient-to-t from-violet-500 to-violet-300 shadow-[0_0_16px_rgba(139,92,246,0.3)]'
+                            : 'bg-gradient-to-t from-violet-600/80 to-emerald-400/80'
+                      }`}
+                      style={{ height: `${barHeight}%` }}
+                    />
+                  </div>
+                  <span
+                    className={`text-xs font-medium ${
+                      day.isToday ? 'font-semibold text-violet-300' : 'text-slate-400'
+                    }`}
+                  >
+                    {day.dayLabel}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Unlocked Study Badges */}
+        <section
+          aria-label="Unlocked study milestones"
+          className="rounded-2xl border border-white/[0.08] bg-[#131823] p-5 sm:p-6"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-lg font-semibold text-white">
+                Unlocked Study Badges
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
+                {unlockedBadges.length} of {achievements.length} study milestones earned
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onViewAllAchievements}
+              className="shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold text-violet-300 transition-colors hover:text-violet-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+            >
+              View all
+            </button>
+          </div>
+
+          {unlockedBadges.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-400">
+              Log a focus session on the Focus tab to unlock your first study milestone.
+            </p>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {unlockedBadges.map((badge) => {
+                const Icon = ICON_MAP[badge.icon] ?? Trophy;
+                return (
+                  <div
+                    key={badge.id}
+                    className="flex items-center gap-3 rounded-xl bg-[#0B0E14]/80 p-3.5"
+                  >
+                    <div
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${ACCENT_ICON_CLASS[badge.accent]}`}
+                    >
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-white">{badge.title}</p>
+                      <p className="truncate text-xs text-slate-400">{badge.description}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
   const weeklyData = getWeeklyChartData(state.habits, todayKey);
   const bestStreak = calculateLongestStreakEver(state.habits, todayKey);
   const avgPercent =
     weeklyData.length > 0
       ? Math.round(weeklyData.reduce((acc, d) => acc + d.percentage, 0) / weeklyData.length)
       : 0;
-  const unlockedBadges = achievements.filter((a) => a.unlocked);
 
   const categoryRows = HABIT_CATEGORIES.map((category) => {
     const items = state.habits.filter((h) => h.category === category);
@@ -67,7 +241,7 @@ export function StatsView({
   }).filter((row): row is NonNullable<typeof row> => row !== null);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" data-testid="habit-stats-view">
       {/* Page Title */}
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">

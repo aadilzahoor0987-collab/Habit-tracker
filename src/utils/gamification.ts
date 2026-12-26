@@ -74,10 +74,10 @@ export function inferTimeOfDay(habit: Partial<Pick<Habit, 'timeOfDay' | 'name'>>
     return habit.timeOfDay;
   }
   const lower = (habit.name ?? '').toLowerCase();
-  if (lower.includes('sleep') || lower.includes('night') || lower.includes('phone away') || lower.includes('journal')) {
+  if (lower.includes('sleep') || lower.includes('night') || lower.includes('journal')) {
     return 'night';
   }
-  if (lower.includes('evening') || lower.includes('dinner') || lower.includes('tidy') || lower.includes('family')) {
+  if (lower.includes('evening') || lower.includes('dinner')) {
     return 'evening';
   }
   if (lower.includes('afternoon') || lower.includes('lunch') || lower.includes('deep study')) {
@@ -407,20 +407,11 @@ export function getExpectedProofAction(
   if (lower.includes('deep study') || lower.includes('focused work')) {
     return 'Show open textbook, notes, or laptop work/IDE actively being used at your desk.';
   }
-  if (lower.includes('tidy') || lower.includes('clean') || lower.includes('desk')) {
-    return 'Show a tidy, organized room or desk (or actively putting items away).';
-  }
-  if (lower.includes('family') || lower.includes('friends') || lower.includes('quality time')) {
-    return 'Show a genuine moment spending time with family or friends (conversation, meal, or game).';
-  }
   if (lower.includes('journal') || lower.includes('review day') || lower.includes('read') || lower.includes('book') || lower.includes('note') || habit.category === 'Study') {
     return 'Show an open book, e-reader, or journal notebook clearly lit and actively being read or written.';
   }
-  if (lower.includes('phone away') || lower.includes('no screens')) {
-    return 'Show placing your phone face-down, on a charger away from bed, or inside a drawer.';
-  }
   if (lower.includes('sleep') || lower.includes('bedtime')) {
-    return 'Show a calm, dimly lit bedroom/bedside ready for sleep with no phone screen in hand.';
+    return 'Show a calm, dimly lit bedroom/bedside ready for sleep.';
   }
   if (lower.includes('code') || lower.includes('leet') || habit.category === 'Coding') {
     return 'Show your code editor, IDE, or terminal screen with active code clearly visible.';
@@ -476,32 +467,11 @@ export function getProofRules(
       'Avoid blank pages or locked screens.',
     ];
   }
-  if (lower.includes('phone away') || lower.includes('no screens')) {
-    return [
-      'Show your phone being placed face-down, on a charger, or inside a drawer.',
-      'Keep it clearly away from your bed or pillow.',
-      'Avoid filming yourself scrolling or watching videos.',
-    ];
-  }
   if (lower.includes('sleep') || lower.includes('bedtime')) {
     return [
       'Show your bedside or bedroom setup ready for sleep with lights low.',
       'Keep enough ambient light so the bed is visible (not pitch black).',
-      'Keep your phone away from the bed to confirm wind-down.',
-    ];
-  }
-  if (lower.includes('tidy') || lower.includes('desk')) {
-    return [
-      'Show the clean, organized desk/room or actively putting items away.',
-      'Pan slowly in steady lighting so surfaces are clearly visible.',
-      'Avoid dark or tightly cropped shots.',
-    ];
-  }
-  if (lower.includes('family') || lower.includes('friends') || lower.includes('quality time')) {
-    return [
-      'Show a real moment with family or friends (meal, chat, or activity).',
-      'Keep the scene respectful, well-lit, and steady.',
-      'Avoid filming an empty room or solo phone screen.',
+      'Keep the room calm, quiet, and ready for rest.',
     ];
   }
   if (lower.includes('pushup') || lower.includes('push-up') || lower.includes('squat') || lower.includes('walk') || lower.includes('stretch') || lower.includes('sports') || category === 'Fitness') {
@@ -1035,27 +1005,6 @@ export function createFullDayHabitTemplates(todayKey: string = getDateKey()): Ha
       'evening',
       'Healthy plated dinner clearly visible while eating or ready to eat.'
     ),
-    make(
-      'evening-tidy',
-      'Tidy Up Room / Desk',
-      'Custom',
-      'Easy',
-      15,
-      '🧹',
-      'evening',
-      'Organized room/desk surface or actively tidying up clutter and putting items away.'
-    ),
-    make(
-      'evening-family',
-      'Family / Friends Quality Time',
-      'Custom',
-      'Easy',
-      15,
-      '🤝',
-      'evening',
-      'Genuine social moment spending quality time with family or friends (chat, meal, or game).'
-    ),
-
     // 4. Night & Midnight Routine (9:00 PM – 12:00 AM)
     make(
       'night-skincare',
@@ -1078,16 +1027,6 @@ export function createFullDayHabitTemplates(todayKey: string = getDateKey()): Ha
       'Open physical book, e-reader, or journal notebook clearly lit and actively in use.'
     ),
     make(
-      'night-no-phone',
-      'Put Phone Away (No Screens Before Bed)',
-      'Health',
-      'Hard',
-      40,
-      '📵',
-      'night',
-      'Placing phone face-down, on a charger away from bed, or inside a drawer.'
-    ),
-    make(
       'night-sleep',
       'Go to Sleep on Time',
       'Health',
@@ -1095,7 +1034,7 @@ export function createFullDayHabitTemplates(todayKey: string = getDateKey()): Ha
       40,
       '😴',
       'night',
-      'Calm, dimly lit bedroom/bedside ready for sleep with lights low and phone put away.'
+      'Calm, dimly lit bedroom/bedside ready for sleep with lights low.'
     ),
   ];
 }
@@ -1129,10 +1068,16 @@ export function isPreviewEnvironment(): boolean {
   return host.startsWith('ais-dev-');
 }
 
+export const REMOVED_PRESET_HABIT_IDS = new Set([
+  'evening-tidy',
+  'evening-family',
+  'night-no-phone',
+]);
+
 /**
  * Produces a clean reset state with XP = 0, Level = 1, streak = 0,
  * completedToday = false, and no checkmarks/badges/proofs completed.
- * Preserves existing habit templates when provided; otherwise uses the full-day 20-habit schedule.
+ * Preserves existing habit templates (excluding removed presets) when provided; otherwise uses the full-day 17-habit schedule.
  */
 export function createPreviewResetState(
   todayKey: string = getDateKey(),
@@ -1140,7 +1085,7 @@ export function createPreviewResetState(
 ): AppState {
   const sourceHabits =
     existingHabits && existingHabits.length > 0
-      ? existingHabits
+      ? existingHabits.filter((habit) => !REMOVED_PRESET_HABIT_IDS.has(habit.id))
       : createFullDayHabitTemplates(todayKey);
 
   const cleanHabits: Habit[] = sourceHabits.map((habit) => ({
@@ -1185,7 +1130,7 @@ function normalizeLoadedHabits(rawHabits: unknown[], todayKey: string): Habit[] 
     const h = item as Partial<Habit>;
     const id = typeof h.id === 'string' && h.id.trim().length > 0 ? h.id.trim().slice(0, 80) : '';
     const name = typeof h.name === 'string' && h.name.trim().length > 0 ? h.name.trim().slice(0, 80) : '';
-    if (!id || !name) continue;
+    if (!id || !name || REMOVED_PRESET_HABIT_IDS.has(id)) continue;
     const category: HabitCategory =
       h.category && HABIT_CATEGORIES.includes(h.category) ? h.category : 'Custom';
     const difficulty: HabitDifficulty =

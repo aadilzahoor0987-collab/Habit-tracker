@@ -281,7 +281,7 @@ export function AdGateModal({
                   Full-day schedule unlocked!
                 </p>
                 <p className="mt-1">
-                  All 20 habits are open today. Your free tier includes{' '}
+                  All habits are open today. Your free tier includes{' '}
                   <strong className="font-mono text-emerald-200">
                     {dailyAiProofLimit} AI video proofs
                   </strong>{' '}

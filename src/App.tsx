@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Award, CalendarClock, Cpu, Plus, Settings, ShieldAlert, ShieldCheck, Trophy, X } from 'lucide-react';
 import type {
+  AppMode,
   AppState,
   AppTab,
   CoachCheckIn,
@@ -8,6 +9,7 @@ import type {
   HabitCategory,
   HabitDifficulty,
   ProofVerdict,
+  StudyState,
   TimeOfDaySection,
 } from './types';
 import {
@@ -55,7 +57,17 @@ import { AdGateModal } from './components/AdGateModal';
 import { DayGateBanner } from './components/DayGateBanner';
 import { StatsView } from './components/StatsView';
 import { AchievementsView } from './components/AchievementsView';
+import {
+  deleteStudySession,
+  evaluateStudyAchievements,
+  loadAppModeFromStorage,
+  loadStudyStateFromStorage,
+  logStudySession,
+  saveAppModeToStorage,
+  saveStudyStateToStorage,
+} from './utils/study';
 import { ConfettiBurst, type ConfettiEvent } from './components/ConfettiBurst';
+import { StudyWorkspaceView } from './components/StudyWorkspaceView';
 
 type HabitFilter = 'all' | 'pending' | 'done';
 
@@ -78,8 +90,12 @@ export default function App() {
   }, [todayKey]);
 
   const isPreview = useMemo(() => isPreviewEnvironment(), []);
+  const [mode, setMode] = useState<AppMode>(() => loadAppModeFromStorage());
   const [state, setState] = useState<AppState>(() =>
     loadStateFromStorage(todayKey, { isPreview })
+  );
+  const [studyState, setStudyState] = useState<StudyState>(() =>
+    loadStudyStateFromStorage(todayKey)
   );
   const [activeTab, setActiveTab] = useState<AppTab>('today');
   const [filter, setFilter] = useState<HabitFilter>('all');
@@ -103,10 +119,19 @@ export default function App() {
   const eventCounterRef = useRef(0);
   const sessionUrlsRef = useRef<Record<string, string>>({});
 
-  // Persist state automatically to localStorage
+  // Persist habit state automatically to localStorage
   useEffect(() => {
     saveStateToStorage(state);
   }, [state]);
+
+  // Persist Study mode and isolated Study state in separate localStorage keys
+  useEffect(() => {
+    saveAppModeToStorage(mode);
+  }, [mode]);
+
+  useEffect(() => {
+    saveStudyStateToStorage(studyState);
+  }, [studyState]);
 
   // Revoke any in-memory session video URLs when app unmounts
   useEffect(() => {
@@ -482,6 +507,69 @@ export default function App() {
     }));
   }, []);
 
+  const studyAchievements = useMemo(
+    () => evaluateStudyAchievements(studyState, todayKey),
+    [studyState, todayKey]
+  );
+
+  const handleSelectTab = useCallback(
+    (tab: AppTab) => {
+      if (mode === 'study' && tab === 'proofs') {
+        setActiveTab('stats');
+        window.scrollTo({ top: 0 });
+        return;
+      }
+      setActiveTab(tab);
+      window.scrollTo({ top: 0 });
+    },
+    [mode]
+  );
+
+  const handleToggleMode = useCallback(() => {
+    setMode((prev) => {
+      const next: AppMode = prev === 'study' ? 'habit' : 'study';
+      if (next === 'study') {
+        setActiveTab((tab) => (tab === 'proofs' ? 'stats' : tab));
+      }
+      return next;
+    });
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const handleLogStudySession = useCallback(
+    (input: { durationMinutes: number; note?: string }) => {
+      setStudyState((prev) => {
+        const next = logStudySession(prev, input, todayKey);
+        const beforeUnlocked = new Set(
+          evaluateStudyAchievements(prev, todayKey)
+            .filter((a) => a.unlocked)
+            .map((a) => a.id)
+        );
+        const newBadge = evaluateStudyAchievements(next, todayKey).find(
+          (a) => a.unlocked && !beforeUnlocked.has(a.id)
+        );
+        if (newBadge) {
+          showToast({
+            title: `Study Badge: ${newBadge.title}`,
+            subtitle: newBadge.description,
+            variant: 'achievement',
+          });
+        }
+        return next;
+      });
+    },
+    [todayKey, showToast]
+  );
+
+  const handleDeleteStudySession = useCallback((sessionId: string) => {
+    setStudyState((prev) => deleteStudySession(prev, sessionId));
+  }, []);
+
+  const handleTopBarPrimaryAction = useCallback(() => {
+    if (mode === 'study') return;
+    handleOpenAddModal('morning');
+  }, [mode, handleOpenAddModal]);
+
   const pendingCount = completionStats.totalCount - completionStats.completedCount;
   const latestCheckIn = state.coachHistory[0] ?? null;
 
@@ -490,9 +578,10 @@ export default function App() {
       <ConfettiBurst event={confettiEvent} />
 
       <TopBar
+        mode={mode}
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        onAddHabit={() => handleOpenAddModal('morning')}
+        onSelectTab={handleSelectTab}
+        onPrimaryAction={handleTopBarPrimaryAction}
       />
 
       {/* Celebratory Level-Up / Badge / Verified Toast */}
@@ -537,8 +626,17 @@ export default function App() {
         </div>
       )}
 
-      <main className="mx-auto max-w-6xl px-4 pb-24 pt-5 sm:px-6 sm:pt-7 md:pb-14">
-        {activeTab === 'today' && (
+      <main className="mx-auto max-w-6xl px-4 pb-28 pt-5 sm:px-6 sm:pt-7">
+        {mode === 'study' && activeTab === 'today' && (
+          <StudyWorkspaceView
+            studyState={studyState}
+            todayKey={todayKey}
+            onLogSession={handleLogStudySession}
+            onDeleteSession={handleDeleteStudySession}
+          />
+        )}
+
+        {mode === 'habit' && activeTab === 'today' && (
           <div className="space-y-6">
             {/* Dashboard Hero Header */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -815,39 +913,49 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'proofs' && (
+        {mode === 'habit' && activeTab === 'proofs' && (
           <ProofVaultView
             proofs={state.proofs}
             sessionVideoUrls={sessionVideoUrls}
-            onGoToToday={() => setActiveTab('today')}
+            onGoToToday={() => handleSelectTab('today')}
           />
         )}
 
         {activeTab === 'stats' && (
           <StatsView
+            mode={mode}
             state={state}
+            studyState={studyState}
             todayKey={todayKey}
-            achievements={achievements}
-            onViewAllAchievements={() => setActiveTab('achievements')}
+            achievements={mode === 'study' ? studyAchievements : achievements}
+            onViewAllAchievements={() => handleSelectTab('achievements')}
           />
         )}
 
         {activeTab === 'achievements' && (
-          <AchievementsView achievements={achievements} />
+          <AchievementsView
+            mode={mode}
+            achievements={mode === 'study' ? studyAchievements : achievements}
+          />
         )}
       </main>
 
-      <BottomNav activeTab={activeTab} onSelectTab={setActiveTab} />
+      <BottomNav
+        mode={mode}
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        onToggleMode={handleToggleMode}
+      />
 
       <AddHabitModal
-        isOpen={isAddModalOpen}
+        isOpen={mode === 'habit' && isAddModalOpen}
         initialTimeOfDay={addModalTimeOfDay}
         onClose={() => setIsAddModalOpen(false)}
         onCreate={handleCreateHabit}
       />
 
       <ProofVerificationModal
-        habit={proofTargetHabit}
+        habit={mode === 'habit' ? proofTargetHabit : null}
         aiProofsUsed={aiQuota.used}
         dailyAiProofLimit={aiQuota.limit}
         strictMode={state.strictMode}
@@ -858,7 +966,7 @@ export default function App() {
       />
 
       <AdGateModal
-        isOpen={isAdGateOpen}
+        isOpen={mode === 'habit' && isAdGateOpen}
         trialDay={trialGate.trialDay}
         dailyAiProofLimit={aiQuota.limit}
         onUnlockComplete={handleUnlockDayAfterAds}

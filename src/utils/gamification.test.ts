@@ -42,14 +42,14 @@ test('getLevelInfo computes level, current XP, and progress percentage correctly
   assert.equal(lvl3.currentXp, 0);
 });
 
-test('full-day schedule includes 20 uncompleted habits grouped across 4 time sections with exact XP', () => {
+test('full-day schedule includes 17 uncompleted habits grouped across 4 time sections with exact XP', () => {
   const seed = createSeedState(TODAY);
   assert.equal(seed.totalXp, 0);
   assert.equal(getLevelInfo(seed.totalXp).level, 1);
   assert.equal(seed.totalCheckIns, 0);
   assert.equal(seed.proofs.length, 0);
   assert.equal(seed.strictMode, true);
-  assert.equal(seed.habits.length, 20);
+  assert.equal(seed.habits.length, 17);
   assert.equal(getCompletionStats(seed.habits, TODAY).completedCount, 0);
   assert.equal(getCompletionStats(seed.habits, TODAY).percentage, 0);
 
@@ -62,8 +62,8 @@ test('full-day schedule includes 20 uncompleted habits grouped across 4 time sec
 
   assert.equal(bySection.morning.length, 7);
   assert.equal(bySection.afternoon.length, 4);
-  assert.equal(bySection.evening.length, 5);
-  assert.equal(bySection.night.length, 4);
+  assert.equal(bySection.evening.length, 3);
+  assert.equal(bySection.night.length, 3);
 
   const byId = new Map(seed.habits.map((h) => [h.id, h]));
   assert.equal(getHabitXp(byId.get('morning-make-bed')!), 10);
@@ -73,10 +73,10 @@ test('full-day schedule includes 20 uncompleted habits grouped across 4 time sec
   assert.equal(getHabitXp(byId.get('afternoon-deep-work')!), 50);
   assert.equal(getHabitXp(byId.get('afternoon-lunch')!), 20);
   assert.equal(getHabitXp(byId.get('evening-workout')!), 30);
-  assert.equal(getHabitXp(byId.get('evening-tidy')!), 15);
-  assert.equal(getHabitXp(byId.get('evening-family')!), 15);
+  assert.equal(byId.get('evening-tidy'), undefined);
+  assert.equal(byId.get('evening-family'), undefined);
   assert.equal(getHabitXp(byId.get('night-read')!), 25);
-  assert.equal(getHabitXp(byId.get('night-no-phone')!), 40);
+  assert.equal(byId.get('night-no-phone'), undefined);
   assert.equal(getHabitXp(byId.get('night-sleep')!), 40);
 
   for (const habit of seed.habits) {
@@ -108,12 +108,12 @@ test('toggleHabitCompletion awards exact custom XP and supports undo', () => {
   assert.equal(first.xpDelta, 30);
   assert.equal(first.nextState.totalXp, 30);
 
-  const second = toggleHabitCompletion(first.nextState, 'night-no-phone', TODAY);
+  const second = toggleHabitCompletion(first.nextState, 'night-sleep', TODAY);
   assert.equal(second.completedNow, true);
   assert.equal(second.xpDelta, 40);
   assert.equal(second.nextState.totalXp, 70);
 
-  const undo = toggleHabitCompletion(second.nextState, 'night-no-phone', TODAY);
+  const undo = toggleHabitCompletion(second.nextState, 'night-sleep', TODAY);
   assert.equal(undo.completedNow, false);
   assert.equal(undo.xpDelta, -40);
   assert.equal(undo.nextState.totalXp, 30);
@@ -225,12 +225,20 @@ test('getProofRules and getExpectedProofAction return specific rules for full-da
   assert.ok(getProofRules('Fitness', 'Exercise / Gym / Pushups').some((r) => r.toLowerCase().includes('body')));
   assert.ok(getProofRules('Health', 'Healthy Breakfast').some((r) => r.toLowerCase().includes('meal')));
   assert.ok(getProofRules('Study', 'Read a Book / Journal / Review Day').some((r) => r.toLowerCase().includes('book')));
-  assert.ok(getProofRules('Health', 'Put Phone Away (No Screens Before Bed)').some((r) => r.toLowerCase().includes('phone')));
+  assert.ok(getProofRules('Health', 'Go to Sleep on Time').every((r) => !r.toLowerCase().includes('phone') && !r.toLowerCase().includes('screen')));
+  assert.ok(getProofRules('Custom', 'Tidy Up Room / Desk').some((r) => r.includes('Clearly show the object')));
+  assert.ok(getProofRules('Custom', 'Family / Friends Quality Time').some((r) => r.includes('Clearly show the object')));
+  assert.ok(getProofRules('Health', 'Put Phone Away (No Screens Before Bed)').some((r) => r.includes('Clearly show the object')));
 
   assert.ok(
     getExpectedProofAction({ name: 'Drink Afternoon Water', category: 'Health' })
       .toLowerCase()
       .includes('water')
+  );
+  assert.ok(
+    !getExpectedProofAction({ name: 'Go to Sleep on Time', category: 'Health' })
+      .toLowerCase()
+      .includes('phone')
   );
 });
 
@@ -242,8 +250,8 @@ test('getWeeklyChartData returns 7 days ending today with valid percentages', ()
   assert.equal(data[6].dateKey, TODAY);
   assert.equal(data[6].isToday, true);
   assert.equal(data[6].completed, 1);
-  assert.equal(data[6].total, 20);
-  assert.equal(data[6].percentage, 5);
+  assert.equal(data[6].total, 17);
+  assert.equal(data[6].percentage, 6);
 });
 
 test('validateNewHabit validates name, category, difficulty, and timeOfDay', () => {
@@ -295,6 +303,20 @@ test('createPreviewResetState clears XP, level, streaks, today badges, and proof
   const achievements = evaluateAchievements(reset, TODAY);
   assert.equal(achievements.find((a) => a.id === 'first-checkin')?.unlocked, false);
   assert.equal(achievements.find((a) => a.id === 'perfect-day')?.unlocked, false);
+
+  // Ensure legacy removed presets are stripped while user-created custom habits survive
+  const withLegacy = [
+    ...templates,
+    { ...templates[0], id: 'evening-tidy', name: 'Tidy Up Room / Desk' },
+    { ...templates[0], id: 'evening-family', name: 'Family / Friends Quality Time' },
+    { ...templates[0], id: 'night-no-phone', name: 'Put Phone Away (No Screens Before Bed)' },
+    { ...templates[0], id: 'custom-guitar', name: 'Practice Guitar', category: 'Custom' as const },
+  ];
+  const migratedReset = createPreviewResetState(TODAY, withLegacy);
+  assert.equal(migratedReset.habits.find((h) => h.id === 'evening-tidy'), undefined);
+  assert.equal(migratedReset.habits.find((h) => h.id === 'evening-family'), undefined);
+  assert.equal(migratedReset.habits.find((h) => h.id === 'night-no-phone'), undefined);
+  assert.ok(migratedReset.habits.find((h) => h.id === 'custom-guitar'));
 });
 
 test('dashboard helpers return accurate active block, rank title, and XP totals', () => {
@@ -313,11 +335,11 @@ test('dashboard helpers return accurate active block, rank title, and XP totals'
   const seed = createSeedState(TODAY);
   const initialSummary = getDailyXpSummary(seed.habits, TODAY);
   assert.equal(initialSummary.earnedTodayXp, 0);
-  assert.equal(initialSummary.remainingTodayXp, 430);
-  assert.equal(initialSummary.totalPossibleTodayXp, 430);
+  assert.equal(initialSummary.remainingTodayXp, 360);
+  assert.equal(initialSummary.totalPossibleTodayXp, 360);
 
   const afterOne = toggleHabitCompletion(seed, 'morning-workout', TODAY).nextState;
   const updatedSummary = getDailyXpSummary(afterOne.habits, TODAY);
   assert.equal(updatedSummary.earnedTodayXp, 50);
-  assert.equal(updatedSummary.remainingTodayXp, 380);
+  assert.equal(updatedSummary.remainingTodayXp, 310);
 });

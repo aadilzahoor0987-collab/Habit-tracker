@@ -100,3 +100,30 @@ export interface DayChartDatum {
   percentage: number;
   isToday: boolean;
 }
+
+export type AppMode = 'habit' | 'study';
+
+export interface StudySession {
+  id: string;
+  durationMinutes: number;
+  dateKey: string;
+  completedAt: string;
+  note?: string;
+}
+
+export interface StudyState {
+  dailyGoalMinutes: number;
+  sessions: StudySession[];
+  totalStudyMinutes: number;
+  lastActiveDate: string;
+}
+
+export interface StudyDayChartDatum {
+  dateKey: string;
+  dayLabel: string;
+  minutes: number;
+  goalMinutes: number;
+  percentage: number;
+  isToday: boolean;
+}
+

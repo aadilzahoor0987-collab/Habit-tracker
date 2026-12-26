@@ -9,10 +9,11 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
-import type { AchievementStatus } from '../types';
+import type { AchievementStatus, AppMode } from '../types';
 
 interface AchievementsViewProps {
   achievements: AchievementStatus[];
+  mode?: AppMode;
 }
 
 const ICON_MAP: Record<string, typeof Trophy> = {
@@ -47,18 +48,24 @@ const ACCENT_CLASSES: Record<
   },
 };
 
-export function AchievementsView({ achievements }: AchievementsViewProps) {
+export function AchievementsView({ achievements, mode = 'habit' }: AchievementsViewProps) {
   const unlockedCount = achievements.filter((a) => a.unlocked).length;
+  const isStudy = mode === 'study';
 
   return (
-    <div className="space-y-6">
+    <div
+      className="space-y-6"
+      data-testid={isStudy ? 'study-achievements-view' : 'habit-achievements-view'}
+    >
       <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-            Achievements
+            {isStudy ? 'Study Achievements' : 'Achievements'}
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Unlock badges as your daily streaks and XP level climb.
+            {isStudy
+              ? 'Unlock milestones as your focus sessions, study minutes, and streaks climb.'
+              : 'Unlock badges as your daily streaks and XP level climb.'}
           </p>
         </div>
         <p className="font-mono text-sm font-semibold text-amber-300 tabular-nums">
