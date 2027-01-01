@@ -71,56 +71,59 @@ export function StatsView({
     return (
       <div className="space-y-6" data-testid="study-stats-view">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#A7F3D0]/80">
+            Focus Analytics
+          </p>
+          <h1 className="mt-0.5 font-display text-2xl font-bold tracking-tight text-[#F8FAFC] sm:text-3xl">
             Study Stats
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-[#94A3B8]">
             Your 7-day focus minutes, daily consistency, and study milestones.
           </p>
         </div>
 
         {/* Study Summary Metrics Strip */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-          <div className="rounded-2xl border border-white/[0.08] bg-[#131823] p-4">
-            <p className="text-xs font-medium text-slate-400">7-day goal avg</p>
-            <p className="mt-1.5 font-mono text-2xl font-bold text-emerald-400 tabular-nums">
+          <div className="rounded-2xl border border-[#232B26] bg-[#161B18]/95 p-4">
+            <p className="text-xs font-medium text-[#94A3B8]">7-day goal avg</p>
+            <p className="mt-1.5 font-mono text-2xl font-bold text-[#10B981] tabular-nums">
               {studyAvgPct}%
             </p>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-[#131823] p-4">
-            <p className="text-xs font-medium text-slate-400">Total study time</p>
+          <div className="rounded-2xl border border-[#232B26] bg-[#161B18]/95 p-4">
+            <p className="text-xs font-medium text-[#94A3B8]">Total study time</p>
             <p
               data-testid="study-stats-total-time"
-              className="mt-1.5 font-mono text-2xl font-bold text-violet-400 tabular-nums"
+              className="mt-1.5 font-mono text-2xl font-bold text-[#A7F3D0] tabular-nums"
             >
               {formatStudyDuration(studyState.totalStudyMinutes)}
             </p>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-[#131823] p-4">
-            <p className="text-xs font-medium text-slate-400">Study streak</p>
-            <p className="mt-1.5 font-mono text-2xl font-bold text-amber-400 tabular-nums">
+          <div className="rounded-2xl border border-[#232B26] bg-[#161B18]/95 p-4">
+            <p className="text-xs font-medium text-[#94A3B8]">Study streak</p>
+            <p className="mt-1.5 font-mono text-2xl font-bold text-[#F59E0B] tabular-nums">
               {studyStreak}d
             </p>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-[#131823] p-4">
-            <p className="text-xs font-medium text-slate-400">Sessions logged</p>
+          <div className="rounded-2xl border border-[#232B26] bg-[#161B18]/95 p-4">
+            <p className="text-xs font-medium text-[#94A3B8]">Sessions logged</p>
             <p
               data-testid="study-stats-session-count"
-              className="mt-1.5 font-mono text-2xl font-bold text-white tabular-nums"
+              className="mt-1.5 font-mono text-2xl font-bold text-[#F8FAFC] tabular-nums"
             >
               {studyState.sessions.length}
             </p>
           </div>
         </div>
 
-        {/* Weekly Focus Minutes Chart (Full Width — no subjects) */}
+        {/* Weekly Focus Minutes Chart (Full Width — strictly Study-scoped) */}
         <section
           aria-label="Weekly study minutes bar chart"
-          className="rounded-2xl border border-white/[0.08] bg-[#131823] p-5 sm:p-6"
+          className="rounded-3xl border border-[#232B26] bg-[#161B18]/95 p-5 sm:p-6"
         >
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="font-display text-lg font-semibold text-white">Focus Minutes</h2>
-            <span className="text-xs text-slate-400">
+            <h2 className="font-display text-lg font-semibold text-[#F8FAFC]">Focus Minutes</h2>
+            <span className="text-xs text-[#94A3B8]">
               Last 7 days · {formatStudyDuration(studyState.dailyGoalMinutes)}/day goal
             </span>
           </div>
@@ -136,7 +139,7 @@ export function StatsView({
                   key={day.dateKey}
                   className="flex h-full flex-col items-center justify-end gap-2"
                 >
-                  <span className="font-mono text-[11px] font-medium text-slate-400 tabular-nums">
+                  <span className="font-mono text-[11px] font-medium text-[#94A3B8] tabular-nums">
                     {day.minutes}m
                   </span>
                   <div className="relative flex w-full flex-1 items-end justify-center">
@@ -144,17 +147,17 @@ export function StatsView({
                       title={`${day.dayLabel}: ${day.minutes}/${day.goalMinutes}m (${day.percentage}%)`}
                       className={`w-full max-w-[48px] rounded-t-lg transition-all duration-300 ${
                         day.minutes === 0
-                          ? 'bg-white/[0.06]'
+                          ? 'bg-[#232B26]/80'
                           : day.isToday
-                            ? 'bg-gradient-to-t from-violet-500 to-violet-300 shadow-[0_0_16px_rgba(139,92,246,0.3)]'
-                            : 'bg-gradient-to-t from-violet-600/80 to-emerald-400/80'
+                            ? 'bg-gradient-to-t from-[#059669] to-[#34D399] shadow-[0_0_18px_rgba(16,185,129,0.4)]'
+                            : 'bg-gradient-to-t from-[#065F46] to-[#10B981]'
                       }`}
                       style={{ height: `${barHeight}%` }}
                     />
                   </div>
                   <span
                     className={`text-xs font-medium ${
-                      day.isToday ? 'font-semibold text-violet-300' : 'text-slate-400'
+                      day.isToday ? 'font-semibold text-[#A7F3D0]' : 'text-[#94A3B8]'
                     }`}
                   >
                     {day.dayLabel}
@@ -168,28 +171,28 @@ export function StatsView({
         {/* Unlocked Study Badges */}
         <section
           aria-label="Unlocked study milestones"
-          className="rounded-2xl border border-white/[0.08] bg-[#131823] p-5 sm:p-6"
+          className="rounded-3xl border border-[#232B26] bg-[#161B18]/95 p-5 sm:p-6"
         >
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-lg font-semibold text-white">
+              <h2 className="font-display text-lg font-semibold text-[#F8FAFC]">
                 Unlocked Study Badges
               </h2>
-              <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
+              <p className="mt-0.5 text-xs text-[#94A3B8] tabular-nums">
                 {unlockedBadges.length} of {achievements.length} study milestones earned
               </p>
             </div>
             <button
               type="button"
               onClick={onViewAllAchievements}
-              className="shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold text-violet-300 transition-colors hover:text-violet-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+              className="shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold text-[#10B981] transition-colors hover:text-[#34D399] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
               View all
             </button>
           </div>
 
           {unlockedBadges.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-400">
+            <p className="mt-4 text-sm text-[#94A3B8]">
               Log a focus session on the Focus tab to unlock your first study milestone.
             </p>
           ) : (
@@ -199,7 +202,7 @@ export function StatsView({
                 return (
                   <div
                     key={badge.id}
-                    className="flex items-center gap-3 rounded-xl bg-[#0B0E14]/80 p-3.5"
+                    className="flex items-center gap-3 rounded-2xl border border-[#232B26] bg-[#0F1411] p-3.5"
                   >
                     <div
                       className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${ACCENT_ICON_CLASS[badge.accent]}`}
@@ -207,8 +210,8 @@ export function StatsView({
                       <Icon className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-white">{badge.title}</p>
-                      <p className="truncate text-xs text-slate-400">{badge.description}</p>
+                      <p className="truncate text-sm font-semibold text-[#F8FAFC]">{badge.title}</p>
+                      <p className="truncate text-xs text-[#94A3B8]">{badge.description}</p>
                     </div>
                   </div>
                 );

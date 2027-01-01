@@ -9,8 +9,11 @@ import {
   evaluateStudyAchievements,
   formatStudyDuration,
   getStudyMinutesForDate,
+  getUpcomingStudyBlock,
   getWeeklyStudyChartData,
   logStudySession,
+  updateStudyDailyGoal,
+  updateStudyScreenTime,
 } from './study';
 
 const TODAY = '2026-12-24';
@@ -79,4 +82,24 @@ test('weekly chart data and duration formatting work cleanly without subjects', 
   assert.equal(formatStudyDuration(45), '45m');
   assert.equal(formatStudyDuration(60), '1h');
   assert.equal(formatStudyDuration(95), '1h 35m');
+});
+
+test('upcoming study block, daily goal, and screen-time helpers work accurately', () => {
+  const beforeAfternoon = new Date(2026, 11, 24, 11, 0, 0);
+  const afternoon = getUpcomingStudyBlock(beforeAfternoon);
+  assert.equal(afternoon.label, 'Afternoon Study');
+  assert.equal(afternoon.timeRange, '02:00 PM - 04:00 PM');
+  assert.equal(afternoon.startsInLabel, 'Starts in 3h');
+  assert.equal(afternoon.isActiveNow, false);
+
+  const duringAfternoon = new Date(2026, 11, 24, 15, 0, 0);
+  const active = getUpcomingStudyBlock(duringAfternoon);
+  assert.equal(active.isActiveNow, true);
+  assert.equal(active.startsInLabel, 'In progress');
+
+  let state = createStudySeedState(TODAY);
+  state = updateStudyDailyGoal(state, 120);
+  assert.equal(state.dailyGoalMinutes, 120);
+  state = updateStudyScreenTime(state, TODAY, 83);
+  assert.equal(state.screenTimeByDate?.[TODAY], 83);
 });

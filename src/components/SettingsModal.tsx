@@ -1,18 +1,12 @@
-import { CalendarClock, Cpu, RotateCcw, ShieldAlert, ShieldCheck, X } from 'lucide-react';
-import { FREE_TRIAL_DAYS } from '../utils/trialGate';
+import { Cpu, RotateCcw, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 
 interface SettingsModalProps {
   isOpen: boolean;
   strictMode: boolean;
   isPreview: boolean;
-  trialDay: number;
-  isInFreeTrial: boolean;
-  unlockedToday: boolean;
   aiProofsUsed: number;
   dailyAiProofLimit: number;
   onToggleStrictMode: (next: boolean) => void;
-  onSimulateDaySix: () => void;
-  onResetTrialToDayOne: () => void;
   onSimulateQuotaReached: () => void;
   onResetAiProofQuota: () => void;
   onResetPreviewHabits: () => void;
@@ -23,14 +17,9 @@ export function SettingsModal({
   isOpen,
   strictMode,
   isPreview,
-  trialDay,
-  isInFreeTrial,
-  unlockedToday,
   aiProofsUsed,
   dailyAiProofLimit,
   onToggleStrictMode,
-  onSimulateDaySix,
-  onResetTrialToDayOne,
   onSimulateQuotaReached,
   onResetAiProofQuota,
   onResetPreviewHabits,
@@ -112,35 +101,13 @@ export function SettingsModal({
           </p>
         </div>
 
-        {/* Trial & AI Proof Budget Status */}
+        {/* Daily AI Proof Limit */}
         <div className="mt-3.5 rounded-2xl bg-[#0B0E14] p-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <CalendarClock className="h-4 w-4 text-violet-300" aria-hidden="true" />
-              <h3 className="font-display text-sm font-semibold text-white">Access & AI Limit</h3>
+              <Cpu className="h-4 w-4 text-violet-300" aria-hidden="true" />
+              <h3 className="font-display text-sm font-semibold text-white">Daily AI Proof Limit</h3>
             </div>
-            <span
-              className={`font-mono text-[11px] font-semibold ${
-                isInFreeTrial
-                  ? 'text-emerald-300'
-                  : unlockedToday
-                    ? 'text-violet-300'
-                    : 'text-amber-300'
-              }`}
-            >
-              {isInFreeTrial
-                ? `Trial Day ${trialDay}/${FREE_TRIAL_DAYS}`
-                : unlockedToday
-                  ? `Day ${trialDay} Unlocked`
-                  : `Day ${trialDay} Locked`}
-            </span>
-          </div>
-
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
-            <span className="inline-flex items-center gap-1.5 text-xs text-slate-300">
-              <Cpu className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-              <span>Daily AI proof limit</span>
-            </span>
             <span
               className={`font-mono text-xs font-semibold tabular-nums ${
                 quotaReached ? 'text-rose-300' : 'text-emerald-300'
@@ -149,8 +116,8 @@ export function SettingsModal({
               {aiProofsUsed} / {dailyAiProofLimit} used
             </span>
           </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-            Free & ad-unlocked tiers include {dailyAiProofLimit} AI video verifications per day. If you hit the cap, toggle Strict Mode OFF to keep logging habits manually (0 XP).
+          <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+            Includes {dailyAiProofLimit} AI video verifications per day. If you hit the cap, toggle Strict Mode OFF to keep logging habits manually (0 XP).
           </p>
         </div>
 
@@ -162,38 +129,16 @@ export function SettingsModal({
               <span className="font-mono text-[11px] font-medium text-amber-300">Preview Only</span>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              Test the Day 6 two-ad unlock gate, AI proof quota cap, or reset habits back to zero.
+              Test the AI proof quota cap or reset preview habits back to zero.
             </p>
 
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {isInFreeTrial || unlockedToday ? (
-                <button
-                  type="button"
-                  onClick={onSimulateDaySix}
-                  data-testid="simulate-day6-btn"
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-2 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                >
-                  <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Simulate Day 6</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={onResetTrialToDayOne}
-                  data-testid="reset-day1-btn"
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/12 px-3 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-                >
-                  <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Back to Day 1</span>
-                </button>
-              )}
-
+            <div className="mt-3">
               {quotaReached ? (
                 <button
                   type="button"
                   onClick={onResetAiProofQuota}
                   data-testid="reset-quota-btn"
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/12 px-3 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                  className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/12 px-3 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
                 >
                   <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Reset AI Quota</span>
@@ -203,23 +148,13 @@ export function SettingsModal({
                   type="button"
                   onClick={onSimulateQuotaReached}
                   data-testid="simulate-quota-btn"
-                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-violet-400/35 bg-violet-500/12 px-3 py-2 text-xs font-semibold text-violet-200 transition-colors hover:bg-violet-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+                  className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-violet-400/35 bg-violet-500/12 px-3 py-2 text-xs font-semibold text-violet-200 transition-colors hover:bg-violet-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
                 >
                   <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Test {dailyAiProofLimit}/{dailyAiProofLimit} AI Limit</span>
                 </button>
               )}
             </div>
-
-            {!isInFreeTrial && unlockedToday && (
-              <button
-                type="button"
-                onClick={onResetTrialToDayOne}
-                className="mt-2 inline-flex min-h-[38px] w-full items-center justify-center rounded-xl border border-white/[0.1] px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.06]"
-              >
-                Reset Trial to Day 1
-              </button>
-            )}
 
             <button
               type="button"

@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Flame, Lock, RotateCcw, ShieldCheck, Trash2, Video } from 'lucide-react';
+import { ArrowRight, Check, Flame, RotateCcw, ShieldCheck, Trash2, Video } from 'lucide-react';
 import type { Habit } from '../types';
 import {
   calculateStreak,
@@ -12,9 +12,7 @@ interface HabitCardProps {
   todayKey: string;
   strictMode: boolean;
   hasProofToday: boolean;
-  isDayLocked?: boolean;
   onOpenProof: (habit: Habit) => void;
-  onOpenAdGate?: () => void;
   onMarkUnverified: (habitId: string) => void;
   onUndoUnverified: (habitId: string) => void;
   onViewProofs: () => void;
@@ -32,9 +30,7 @@ export function HabitCard({
   todayKey,
   strictMode,
   hasProofToday,
-  isDayLocked = false,
   onOpenProof,
-  onOpenAdGate,
   onMarkUnverified,
   onUndoUnverified,
   onViewProofs,
@@ -153,16 +149,6 @@ export function HabitCard({
               </button>
             </div>
           </div>
-        ) : isDayLocked ? (
-          <button
-            type="button"
-            onClick={() => onOpenAdGate?.()}
-            aria-label={`Unlock "${habit.name}" by watching 2 short ads`}
-            className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3.5 py-2 text-xs font-semibold text-amber-200 transition-colors hover:border-amber-400/55 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:flex-initial"
-          >
-            <Lock className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-            <span>Locked · Watch 2 Ads to Unlock</span>
-          </button>
         ) : (
           <>
             <button

@@ -31,6 +31,15 @@
   }
 }
 
+.study-obsidian-bg {
+  background-color: #0B0F0D;
+  background-image:
+    radial-gradient(62% 42% at 50% 0%, rgba(16, 185, 129, 0.16) 0%, rgba(11, 15, 13, 0) 68%),
+    radial-gradient(48% 36% at 88% 18%, rgba(5, 150, 105, 0.1) 0%, rgba(11, 15, 13, 0) 70%),
+    linear-gradient(180deg, #0B0F0D 0%, #0E1310 55%, #121614 100%);
+  background-repeat: no-repeat;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

@@ -84,16 +84,26 @@ export function AchievementsView({ achievements, mode = 'habit' }: AchievementsV
               key={item.id}
               data-testid={`achievement-${item.id}`}
               className={`flex flex-col justify-between rounded-2xl border p-5 transition-colors ${
-                item.unlocked
-                  ? 'border-white/[0.14] bg-[#131823]'
-                  : 'border-white/[0.06] bg-[#10141E] opacity-80'
+                isStudy
+                  ? item.unlocked
+                    ? 'border-[#10B981]/40 bg-[#161B18]/95'
+                    : 'border-[#232B26] bg-[#121614]/90 opacity-85'
+                  : item.unlocked
+                    ? 'border-white/[0.14] bg-[#131823]'
+                    : 'border-white/[0.06] bg-[#10141E] opacity-80'
               }`}
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div
                     className={`flex h-11 w-11 items-center justify-center rounded-xl ${
-                      item.unlocked ? accent.icon : 'bg-white/[0.05] text-slate-500'
+                      item.unlocked
+                        ? isStudy
+                          ? 'bg-[#10B981]/18 text-[#A7F3D0]'
+                          : accent.icon
+                        : isStudy
+                          ? 'bg-[#1A221E] text-[#64748B]'
+                          : 'bg-white/[0.05] text-slate-500'
                     }`}
                   >
                     <Icon className="h-5 w-5" aria-hidden="true" />
@@ -103,27 +113,39 @@ export function AchievementsView({ achievements, mode = 'habit' }: AchievementsV
                   )}
                 </div>
 
-                <h2 className="mt-4 font-display text-base font-semibold text-white">
+                <h2 className="mt-4 font-display text-base font-semibold text-[#F8FAFC]">
                   {item.title}
                 </h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
                   {item.description}
                 </p>
               </div>
 
               <div className="mt-5">
                 <div className="mb-1.5 flex items-center justify-between text-xs">
-                  <span className={item.unlocked ? `font-semibold ${accent.label}` : 'text-slate-500'}>
+                  <span
+                    className={
+                      item.unlocked
+                        ? `font-semibold ${isStudy ? 'text-[#10B981]' : accent.label}`
+                        : 'text-slate-500'
+                    }
+                  >
                     {item.unlocked ? 'Unlocked' : 'In progress'}
                   </span>
-                  <span className="font-mono text-slate-400 tabular-nums">
+                  <span className="font-mono text-[#94A3B8] tabular-nums">
                     {item.progress}/{item.target}
                   </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      item.unlocked ? accent.bar : 'bg-slate-600'
+                      item.unlocked
+                        ? isStudy
+                          ? 'bg-gradient-to-r from-[#10B981] to-[#34D399]'
+                          : accent.bar
+                        : isStudy
+                          ? 'bg-[#2A352F]'
+                          : 'bg-slate-600'
                     }`}
                     style={{ width: `${pct}%` }}
                   />

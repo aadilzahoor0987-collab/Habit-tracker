@@ -1048,8 +1048,6 @@ export function createSeedState(todayKey: string = getDateKey()): AppState {
     strictMode: true,
     coachHistory: [],
     lastActiveDate: todayKey,
-    trialStartDate: todayKey,
-    unlockedDays: [],
     dailyAiProofLimit: DEFAULT_DAILY_AI_PROOF_LIMIT,
     aiProofUsage: {},
   };
@@ -1105,8 +1103,6 @@ export function createPreviewResetState(
     strictMode: true,
     coachHistory: [],
     lastActiveDate: todayKey,
-    trialStartDate: todayKey,
-    unlockedDays: [],
     dailyAiProofLimit: DEFAULT_DAILY_AI_PROOF_LIMIT,
     aiProofUsage: {},
   };
@@ -1228,13 +1224,6 @@ export function loadStateFromStorage(
       strictMode: typeof parsed.strictMode === 'boolean' ? parsed.strictMode : true,
       coachHistory: Array.isArray(parsed.coachHistory) ? parsed.coachHistory.slice(0, 20) : [],
       lastActiveDate: typeof parsed.lastActiveDate === 'string' ? parsed.lastActiveDate : todayKey,
-      trialStartDate:
-        typeof parsed.trialStartDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.trialStartDate)
-          ? parsed.trialStartDate
-          : todayKey,
-      unlockedDays: Array.isArray(parsed.unlockedDays)
-        ? parsed.unlockedDays.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
-        : [],
       dailyAiProofLimit:
         typeof parsed.dailyAiProofLimit === 'number' &&
         Number.isFinite(parsed.dailyAiProofLimit) &&

@@ -71,11 +71,7 @@ export interface AppState {
   strictMode: boolean;
   coachHistory: CoachCheckIn[];
   lastActiveDate: string;
-  /** Local YYYY-MM-DD when the 5-day free trial started */
-  trialStartDate: string;
-  /** Local YYYY-MM-DD keys unlocked via watching 2 ads on Day 6+ */
-  unlockedDays: string[];
-  /** Maximum AI video-proof verification calls allowed per day on free/ad-unlocked tier */
+  /** Maximum AI video-proof verification calls allowed per day */
   dailyAiProofLimit: number;
   /** Map of local YYYY-MM-DD keys -> number of AI proof verifications consumed */
   aiProofUsage: Record<string, number>;
@@ -103,12 +99,30 @@ export interface DayChartDatum {
 
 export type AppMode = 'habit' | 'study';
 
+export type StudySessionStatus = 'completed' | 'interrupted';
+
 export interface StudySession {
   id: string;
   durationMinutes: number;
+  durationSeconds?: number;
+  plannedMinutes?: number;
+  status: StudySessionStatus;
   dateKey: string;
+  startedAt?: string;
   completedAt: string;
   note?: string;
+  synced?: boolean;
+}
+
+export interface ActiveFocusSession {
+  sessionId: string;
+  plannedMinutes: number;
+  remainingSeconds: number;
+  elapsedSeconds: number;
+  startedAt: string;
+  lastTickAt: string;
+  note?: string;
+  isRunning: boolean;
 }
 
 export interface StudyState {
@@ -116,6 +130,7 @@ export interface StudyState {
   sessions: StudySession[];
   totalStudyMinutes: number;
   lastActiveDate: string;
+  screenTimeByDate?: Record<string, number>;
 }
 
 export interface StudyDayChartDatum {

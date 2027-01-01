@@ -26,7 +26,13 @@ export function TopBar({ mode, activeTab, onSelectTab, onPrimaryAction }: TopBar
   const navItems = isStudy ? STUDY_NAV_ITEMS : HABIT_NAV_ITEMS;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#090C12]/85 backdrop-blur-xl">
+    <header
+      className={`sticky top-0 z-30 border-b backdrop-blur-xl ${
+        isStudy
+          ? 'border-[#1A221E] bg-[#080B0A]/92'
+          : 'border-white/[0.08] bg-[#090C12]/85'
+      }`}
+    >
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:h-16 sm:gap-8 sm:px-6">
         {/* Zone 1: Brand wordmark */}
         <button
@@ -37,7 +43,7 @@ export function TopBar({ mode, activeTab, onSelectTab, onPrimaryAction }: TopBar
           <span
             className={`flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br ring-1 ring-inset ${
               isStudy
-                ? 'from-violet-400/25 to-emerald-500/20 ring-emerald-400/35'
+                ? 'from-emerald-400/25 to-emerald-600/20 ring-emerald-400/40'
                 : 'from-emerald-400/25 to-violet-500/20 ring-emerald-400/35'
             }`}
           >
@@ -67,7 +73,11 @@ export function TopBar({ mode, activeTab, onSelectTab, onPrimaryAction }: TopBar
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-emerald-400 to-violet-400"
+                    className={`absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r ${
+                      isStudy
+                        ? 'from-[#10B981] to-[#34D399]'
+                        : 'from-emerald-400 to-violet-400'
+                    }`}
                   />
                 )}
               </button>

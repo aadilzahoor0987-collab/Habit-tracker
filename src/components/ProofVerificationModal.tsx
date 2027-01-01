@@ -622,7 +622,7 @@ export function ProofVerificationModal({
                   Daily AI proof limit reached ({aiProofsUsed}/{dailyAiProofLimit})
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-amber-100/85">
-                  To keep video verification costs within budget, free and ad-unlocked days include{' '}
+                  To keep video verification costs within budget, daily usage includes{' '}
                   {dailyAiProofLimit} AI verifications per day. Your quota resets tomorrow.
                 </p>
                 <button

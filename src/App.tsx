@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Award, CalendarClock, Cpu, Plus, Settings, ShieldAlert, ShieldCheck, Trophy, X } from 'lucide-react';
+import { Award, Cpu, Plus, Settings, ShieldAlert, ShieldCheck, Trophy, X } from 'lucide-react';
 import type {
   AppMode,
   AppState,
@@ -33,14 +33,9 @@ import {
 } from './utils/gamification';
 import {
   consumeAiProofQuota,
-  FREE_TRIAL_DAYS,
   getAiProofQuota,
-  getTrialGateStatus,
   resetAiProofQuotaToday,
-  resetTrialToDayOne,
-  simulateDaySix,
   simulateQuotaReached,
-  unlockDayAfterAds,
 } from './utils/trialGate';
 import { TopBar } from './components/TopBar';
 import { BottomNav } from './components/BottomNav';
@@ -53,8 +48,6 @@ import { AddHabitModal } from './components/AddHabitModal';
 import { ProofVerificationModal } from './components/ProofVerificationModal';
 import { ProofVaultView } from './components/ProofVaultView';
 import { SettingsModal } from './components/SettingsModal';
-import { AdGateModal } from './components/AdGateModal';
-import { DayGateBanner } from './components/DayGateBanner';
 import { StatsView } from './components/StatsView';
 import { AchievementsView } from './components/AchievementsView';
 import {
@@ -62,12 +55,28 @@ import {
   evaluateStudyAchievements,
   loadAppModeFromStorage,
   loadStudyStateFromStorage,
+  loadStudySyncQueue,
   logStudySession,
+  markStudySessionSynced,
   saveAppModeToStorage,
   saveStudyStateToStorage,
+  saveStudySyncQueue,
+  updateStudyDailyGoal,
 } from './utils/study';
+import {
+  enqueueStudySyncItem,
+  getSyncRetryDelayMs,
+  MAX_SYNC_RETRIES,
+  removeStudySyncItem,
+  shouldRetrySyncStatus,
+  type StudySyncQueueItem,
+  type SyncStudySessionPayload,
+} from './utils/studySync';
 import { ConfettiBurst, type ConfettiEvent } from './components/ConfettiBurst';
-import { StudyWorkspaceView } from './components/StudyWorkspaceView';
+import {
+  StudyWorkspaceView,
+  type CommitStudySessionInput,
+} from './components/StudyWorkspaceView';
 
 type HabitFilter = 'all' | 'pending' | 'done';
 
@@ -108,9 +117,6 @@ export default function App() {
     night: true,
   });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isAdGateOpen, setIsAdGateOpen] = useState(() =>
-    getTrialGateStatus(state, todayKey).requiresAdGate
-  );
   const [proofTargetHabitId, setProofTargetHabitId] = useState<string | null>(null);
   const [sessionVideoUrls, setSessionVideoUrls] = useState<Record<string, string>>({});
   const [confettiEvent, setConfettiEvent] = useState<ConfettiEvent | null>(null);
@@ -166,10 +172,6 @@ export default function App() {
   );
   const achievements = useMemo(
     () => evaluateAchievements(state, todayKey),
-    [state, todayKey]
-  );
-  const trialGate = useMemo(
-    () => getTrialGateStatus(state, todayKey),
     [state, todayKey]
   );
   const aiQuota = useMemo(
@@ -345,57 +347,9 @@ export default function App() {
     setState((prev) => ({ ...prev, strictMode: next }));
   }, []);
 
-  const handleOpenProof = useCallback(
-    (habit: Habit) => {
-      if (trialGate.requiresAdGate) {
-        setIsAdGateOpen(true);
-        return;
-      }
-      setProofTargetHabitId(habit.id);
-    },
-    [trialGate.requiresAdGate]
-  );
-
-  const handleUnlockDayAfterAds = useCallback(
-    (adsCompleted: number) => {
-      setState((prev) => {
-        const result = unlockDayAfterAds(prev, adsCompleted, todayKey);
-        return result.nextState;
-      });
-      eventCounterRef.current += 1;
-      setConfettiEvent({
-        id: eventCounterRef.current,
-        x: window.innerWidth / 2,
-        y: window.innerHeight * 0.28,
-        variant: 'levelup',
-      });
-      showToast({
-        title: `Day ${trialGate.trialDay} unlocked!`,
-        subtitle: `Both ads finished. Your streak is safe and all habits are open today.`,
-        variant: 'verified',
-      });
-    },
-    [todayKey, trialGate.trialDay, showToast]
-  );
-
-  const handleSimulateDaySix = useCallback(() => {
-    setState((prev) => simulateDaySix(prev, todayKey));
-    setProofTargetHabitId(null);
-    setIsSettingsOpen(false);
-    setActiveTab('today');
-    setIsAdGateOpen(true);
-  }, [todayKey]);
-
-  const handleResetTrialToDayOne = useCallback(() => {
-    setState((prev) => resetTrialToDayOne(prev, todayKey));
-    setIsAdGateOpen(false);
-    setIsSettingsOpen(false);
-    showToast({
-      title: 'Back to Day 1 Free Trial',
-      subtitle: `Days 1–${FREE_TRIAL_DAYS} are unlocked with no ad gate.`,
-      variant: 'verified',
-    });
-  }, [todayKey, showToast]);
+  const handleOpenProof = useCallback((habit: Habit) => {
+    setProofTargetHabitId(habit.id);
+  }, []);
 
   const handleConsumeAiQuota = useCallback(() => {
     setState((prev) => consumeAiProofQuota(prev, todayKey));
@@ -442,11 +396,10 @@ export default function App() {
     setSessionVideoUrls({});
     setState((prev) => createPreviewResetState(todayKey, prev.habits));
     setFilter('all');
-    setIsAdGateOpen(false);
     setIsSettingsOpen(false);
     showToast({
       title: 'Preview habits reset',
-      subtitle: 'All tasks are incomplete, Level 1, 0 XP, Day 1 trial, and 0/5 AI proofs.',
+      subtitle: 'All tasks are incomplete, Level 1, 0 XP, and 0/5 AI proofs.',
       variant: 'verified',
     });
   }, [todayKey, showToast]);
@@ -536,10 +489,111 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, []);
 
-  const handleLogStudySession = useCallback(
-    (input: { durationMinutes: number; note?: string }) => {
+  const syncQueueRef = useRef<StudySyncQueueItem[]>(loadStudySyncQueue());
+  const syncTimerRef = useRef<number | null>(null);
+  const flushingRef = useRef(false);
+
+  const flushStudySyncQueue = useCallback(async () => {
+    if (flushingRef.current) return;
+    if (syncQueueRef.current.length === 0) return;
+    flushingRef.current = true;
+
+    try {
+      const now = Date.now();
+      let queue = [...syncQueueRef.current];
+      let earliestNextRetry = Infinity;
+
+      for (const item of [...queue]) {
+        if (item.nextRetryAt > now) {
+          earliestNextRetry = Math.min(earliestNextRetry, item.nextRetryAt);
+          continue;
+        }
+        try {
+          const response = await fetch('/api/study/sessions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item.payload),
+          });
+
+          if (response.ok) {
+            queue = removeStudySyncItem(queue, item.payload.sessionId);
+            setStudyState((prev) => markStudySessionSynced(prev, item.payload.sessionId));
+            continue;
+          }
+
+          if (!shouldRetrySyncStatus(response.status) || item.attempts >= MAX_SYNC_RETRIES) {
+            queue = removeStudySyncItem(queue, item.payload.sessionId);
+            continue;
+          }
+
+          const delay = getSyncRetryDelayMs(item.attempts, response.headers.get('Retry-After'));
+          const nextAt = Date.now() + delay;
+          earliestNextRetry = Math.min(earliestNextRetry, nextAt);
+          queue = queue.map((q) =>
+            q.payload.sessionId === item.payload.sessionId
+              ? { ...q, attempts: q.attempts + 1, nextRetryAt: nextAt }
+              : q
+          );
+        } catch {
+          if (item.attempts >= MAX_SYNC_RETRIES) {
+            queue = removeStudySyncItem(queue, item.payload.sessionId);
+            continue;
+          }
+          const delay = getSyncRetryDelayMs(item.attempts);
+          const nextAt = Date.now() + delay;
+          earliestNextRetry = Math.min(earliestNextRetry, nextAt);
+          queue = queue.map((q) =>
+            q.payload.sessionId === item.payload.sessionId
+              ? { ...q, attempts: q.attempts + 1, nextRetryAt: nextAt }
+              : q
+          );
+        }
+      }
+
+      syncQueueRef.current = queue;
+      saveStudySyncQueue(queue);
+
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      if (Number.isFinite(earliestNextRetry)) {
+        const waitMs = Math.max(500, earliestNextRetry - Date.now());
+        syncTimerRef.current = window.setTimeout(() => {
+          void flushStudySyncQueue();
+        }, waitMs);
+      }
+    } finally {
+      flushingRef.current = false;
+    }
+  }, []);
+
+  // Flush queued failed syncs on mount and whenever network reconnects
+  useEffect(() => {
+    void flushStudySyncQueue();
+    const onOnline = () => {
+      syncQueueRef.current = syncQueueRef.current.map((item) => ({
+        ...item,
+        nextRetryAt: 0,
+      }));
+      saveStudySyncQueue(syncQueueRef.current);
+      void flushStudySyncQueue();
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
+  }, [flushStudySyncQueue]);
+
+  const handleCommitStudySession = useCallback(
+    (input: CommitStudySessionInput) => {
       setStudyState((prev) => {
         const next = logStudySession(prev, input, todayKey);
+        saveStudyStateToStorage(next);
         const beforeUnlocked = new Set(
           evaluateStudyAchievements(prev, todayKey)
             .filter((a) => a.unlocked)
@@ -557,12 +611,38 @@ export default function App() {
         }
         return next;
       });
+
+      const syncPayload: SyncStudySessionPayload = {
+        sessionId: input.sessionId,
+        status: input.status,
+        durationMinutes: input.durationMinutes,
+        durationSeconds: input.durationSeconds,
+        plannedMinutes: input.plannedMinutes,
+        dateKey: todayKey,
+        startedAt: input.startedAt,
+        completedAt: input.completedAt,
+        ...(input.note ? { note: input.note } : {}),
+      };
+      syncQueueRef.current = enqueueStudySyncItem(syncQueueRef.current, syncPayload, 0);
+      saveStudySyncQueue(syncQueueRef.current);
+      void flushStudySyncQueue();
     },
-    [todayKey, showToast]
+    [todayKey, showToast, flushStudySyncQueue]
   );
 
   const handleDeleteStudySession = useCallback((sessionId: string) => {
     setStudyState((prev) => deleteStudySession(prev, sessionId));
+    syncQueueRef.current = removeStudySyncItem(syncQueueRef.current, sessionId);
+    saveStudySyncQueue(syncQueueRef.current);
+    void fetch(`/api/study/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    }).catch(() => {
+      // Safe best-effort backend cleanup
+    });
+  }, []);
+
+  const handleUpdateStudyDailyGoal = useCallback((minutes: number) => {
+    setStudyState((prev) => updateStudyDailyGoal(prev, minutes));
   }, []);
 
   const handleTopBarPrimaryAction = useCallback(() => {
@@ -574,7 +654,7 @@ export default function App() {
   const latestCheckIn = state.coachHistory[0] ?? null;
 
   return (
-    <div className="min-h-dvh text-[#F1F5F9]">
+    <div className={`min-h-dvh text-[#F8FAFC] ${mode === 'study' ? 'study-obsidian-bg' : ''}`}>
       <ConfettiBurst event={confettiEvent} />
 
       <TopBar
@@ -631,8 +711,9 @@ export default function App() {
           <StudyWorkspaceView
             studyState={studyState}
             todayKey={todayKey}
-            onLogSession={handleLogStudySession}
+            onCommitSession={handleCommitStudySession}
             onDeleteSession={handleDeleteStudySession}
+            onUpdateDailyGoal={handleUpdateStudyDailyGoal}
           />
         )}
 
@@ -665,32 +746,6 @@ export default function App() {
                       <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
                     <span>{state.strictMode ? 'Strict Mode ON' : 'Strict Mode OFF'}</span>
-                  </button>
-                  <span className="text-slate-600" aria-hidden="true">
-                    ·
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      trialGate.requiresAdGate ? setIsAdGateOpen(true) : setIsSettingsOpen(true)
-                    }
-                    data-testid="trial-status-btn"
-                    className={`inline-flex items-center gap-1 rounded text-xs font-medium transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
-                      trialGate.isInFreeTrial
-                        ? 'text-violet-300'
-                        : trialGate.unlockedToday
-                          ? 'text-emerald-300'
-                          : 'text-amber-300'
-                    }`}
-                  >
-                    <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>
-                      {trialGate.isInFreeTrial
-                        ? `Trial Day ${trialGate.trialDay}/${FREE_TRIAL_DAYS}`
-                        : trialGate.unlockedToday
-                          ? `Day ${trialGate.trialDay} Unlocked`
-                          : `Day ${trialGate.trialDay} Locked`}
-                    </span>
                   </button>
                   <span className="text-slate-600" aria-hidden="true">
                     ·
@@ -769,14 +824,6 @@ export default function App() {
               currentSectionTotal={currentSectionBundle.allCount}
               onJumpToSection={handleJumpToSection}
             />
-
-            {/* Day 6+ Streak Gate Inline Lock Card */}
-            {trialGate.requiresAdGate && (
-              <DayGateBanner
-                trialDay={trialGate.trialDay}
-                onOpenGate={() => setIsAdGateOpen(true)}
-              />
-            )}
 
             {/* Main Dashboard Split Grid */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.52fr_1fr] lg:items-start lg:gap-8">
@@ -869,9 +916,7 @@ export default function App() {
                                     todayKey={todayKey}
                                     strictMode={state.strictMode}
                                     hasProofToday={hasProofToday}
-                                    isDayLocked={trialGate.requiresAdGate}
                                     onOpenProof={handleOpenProof}
-                                    onOpenAdGate={() => setIsAdGateOpen(true)}
                                     onMarkUnverified={handleMarkUnverified}
                                     onUndoUnverified={handleUndoUnverified}
                                     onViewProofs={() => setActiveTab('proofs')}
@@ -965,26 +1010,13 @@ export default function App() {
         onVerified={handleProofVerified}
       />
 
-      <AdGateModal
-        isOpen={mode === 'habit' && isAdGateOpen}
-        trialDay={trialGate.trialDay}
-        dailyAiProofLimit={aiQuota.limit}
-        onUnlockComplete={handleUnlockDayAfterAds}
-        onClose={() => setIsAdGateOpen(false)}
-      />
-
       <SettingsModal
         isOpen={isSettingsOpen}
         strictMode={state.strictMode}
         isPreview={isPreview}
-        trialDay={trialGate.trialDay}
-        isInFreeTrial={trialGate.isInFreeTrial}
-        unlockedToday={trialGate.unlockedToday}
         aiProofsUsed={aiQuota.used}
         dailyAiProofLimit={aiQuota.limit}
         onToggleStrictMode={handleToggleStrictMode}
-        onSimulateDaySix={handleSimulateDaySix}
-        onResetTrialToDayOne={handleResetTrialToDayOne}
         onSimulateQuotaReached={handleSimulateQuotaReached}
         onResetAiProofQuota={handleResetAiProofQuota}
         onResetPreviewHabits={handleResetPreviewHabits}

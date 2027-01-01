@@ -14,7 +14,13 @@ import {
   sanitizeTimeOfDay,
   validateProofFrames,
   withTimeout,
-} from './src/utils/serverSecurity';
+} from './src/utils/serverSecurity.ts';
+import {
+  SESSION_ID_REGEX,
+  type SyncStudySessionPayload,
+  upsertStudySessionRecord,
+  validateStudySessionPayload,
+} from './src/utils/studySync.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,6 +45,7 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
 // Per-IP sliding-window rate limiters to prevent abuse and unbounded AI API spend
 const coachLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, maxRequests: 20 });
 const verifyLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, maxRequests: 15 });
+const studySyncLimiter = createRateLimiter({ windowMs: 5 * 60 * 1000, maxRequests: 60 });
 
 function rateLimitMiddleware(limiter: ReturnType<typeof createRateLimiter>, label: string) {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -58,6 +65,41 @@ function rateLimitMiddleware(limiter: ReturnType<typeof createRateLimiter>, labe
 // Route-specific body size limits instead of a global 8mb parser
 const coachJsonParser = express.json({ limit: '64kb' });
 const verifyJsonParser = express.json({ limit: '4mb' });
+const studySyncJsonParser = express.json({ limit: '64kb' });
+
+// Confined atomic local JSON store for synced study sessions (idempotent by sessionId)
+const STUDY_DATA_DIR = path.resolve(__dirname, '.data');
+const STUDY_SESSIONS_FILE = path.resolve(STUDY_DATA_DIR, 'study-sessions.json');
+if (!STUDY_SESSIONS_FILE.startsWith(STUDY_DATA_DIR + path.sep)) {
+  throw new Error('Invalid study session storage path.');
+}
+
+function readSyncedStudySessions(): SyncStudySessionPayload[] {
+  try {
+    if (!fs.existsSync(STUDY_SESSIONS_FILE)) return [];
+    const raw = fs.readFileSync(STUDY_SESSIONS_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const clean: SyncStudySessionPayload[] = [];
+    for (const item of parsed) {
+      const checked = validateStudySessionPayload(item);
+      if (checked.ok) clean.push(checked.value);
+    }
+    return clean;
+  } catch {
+    return [];
+  }
+}
+
+function writeSyncedStudySessions(records: SyncStudySessionPayload[]): void {
+  fs.mkdirSync(STUDY_DATA_DIR, { recursive: true });
+  const tmpFile = path.resolve(STUDY_DATA_DIR, `study-sessions.${process.pid}.${Date.now()}.tmp`);
+  if (!tmpFile.startsWith(STUDY_DATA_DIR + path.sep)) {
+    throw new Error('Invalid temporary storage path.');
+  }
+  fs.writeFileSync(tmpFile, JSON.stringify(records, null, 2), 'utf-8');
+  fs.renameSync(tmpFile, STUDY_SESSIONS_FILE);
+}
 
 interface HabitSummary {
   name: string;
@@ -372,6 +414,68 @@ app.post(
       const safe = mapSafeApiError(err, 'verify');
       console.error('Proof verification failure:', safe.logCode);
       res.status(safe.status).json({ error: safe.message });
+    }
+  }
+);
+
+// Study session sync endpoints (idempotent upsert by sessionId, monotonic completed > interrupted)
+app.get(
+  '/api/study/sessions',
+  rateLimitMiddleware(studySyncLimiter, 'study sync'),
+  (_req: Request, res: Response) => {
+    const sessions = readSyncedStudySessions();
+    res.json({ sessions });
+  }
+);
+
+app.post(
+  '/api/study/sessions',
+  rateLimitMiddleware(studySyncLimiter, 'study sync'),
+  studySyncJsonParser,
+  (req: Request, res: Response) => {
+    const validated = validateStudySessionPayload(req.body);
+    if (!validated.ok) {
+      res.status(400).json({ error: validated.error });
+      return;
+    }
+    try {
+      const existing = readSyncedStudySessions();
+      const result = upsertStudySessionRecord(existing, validated.value);
+      if (result.outcome === 'created' || result.outcome === 'upgraded') {
+        writeSyncedStudySessions(result.records);
+      }
+      res.status(result.outcome === 'created' ? 201 : 200).json({
+        session: result.record,
+        duplicate: result.duplicate,
+        outcome: result.outcome,
+      });
+    } catch {
+      console.error('Study session sync write failure');
+      res.status(500).json({ error: 'Unable to save study session right now. Please retry.' });
+    }
+  }
+);
+
+app.delete(
+  '/api/study/sessions/:sessionId',
+  rateLimitMiddleware(studySyncLimiter, 'study sync'),
+  (req: Request, res: Response) => {
+    const sessionId = typeof req.params.sessionId === 'string' ? req.params.sessionId.trim() : '';
+    if (!SESSION_ID_REGEX.test(sessionId)) {
+      res.status(400).json({ error: 'Invalid sessionId.' });
+      return;
+    }
+    try {
+      const existing = readSyncedStudySessions();
+      const next = existing.filter((item) => item.sessionId !== sessionId);
+      const deleted = next.length !== existing.length;
+      if (deleted) {
+        writeSyncedStudySessions(next);
+      }
+      res.json({ deleted, sessionId });
+    } catch {
+      console.error('Study session delete failure');
+      res.status(500).json({ error: 'Unable to delete study session right now.' });
     }
   }
 );
